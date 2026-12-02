@@ -93,6 +93,10 @@ QQ 支持普通消息与合并转发，Telegram 按帖子发送文字、照片�
 
 **图片与正文**：Telegram 同一帖的图片超过 10 张时分批发送相册，短正文与帖子链接可附在图片说明中，长正文和视频单独发送。
 
+**QQ 群自动解析防重复**：默认开启。同一个 QQ 群中，多个 Bot 即使分别部署，只要都加载了本插件并启用了自动解析，就可能重复回复同一条链接。插件通过 OneBot v11 表情回应扩展 `set_msg_emoji_like` 和 `fetch_emoji_like` 在原消息上添加可见标记，尽量只让一个 Bot 回复；另发一条含相同链接的消息仍会解析。QQ 回应可能延迟或被移除，不能保证恰好回复一次。
+
+加入仲裁前若发现 OneBot 未实现所需表情回应扩展，插件会记录告警并沿用原有自动解析；此时多个 Bot 仍可能重复回复。如果接口报错或已经加入仲裁但无法确认获胜，则跳过该次自动解析。可使用 `/推特解析 <推文链接>`，或关闭「QQ 群自动解析防重复」让各 Bot 独立解析。手动指令、私聊和 Telegram 不使用表情回应。
+
 #### Telegram 视频发送限制
 
 `twitter_telegram_video_max_size_mb` 默认 **50 MB**，与 QQ 的视频上限分别设置。超限时改发视频链接，上传失败时尝试降级为链接，明确限流时先等待冷却；关闭独立媒体发送后，不再追加视频或降级链接。
@@ -169,6 +173,7 @@ QQ 支持普通消息与合并转发，Telegram 按帖子发送文字、照片�
 | `twitter_include_retweets` | `true` | 轮询与测试时包含转帖 |
 | `twitter_deduplicate_retweets` | `false` | 同一原帖被多个推主转发时按会话去重 |
 | `twitter_link_recognition_enabled` | `auto` | `auto` 自动解析、`command` 仅指令解析、`off` 关闭 |
+| `twitter_link_preview_arbiter_enabled` | `true` | 仅在 QQ 群中用表情回应协调自动解析；不兼容时可关闭 |
 | `twitter_agent_query_enabled` | `false` | 允许 Agent 调用 `twitter_recent_pushes` 查询本会话推送摘要 |
 | `twitter_translate_enabled` | `false` | 自动翻译推文正文 |
 | `twitter_translate_method` | `llm` | `x` 使用 X 自带翻译，`llm` 使用 LLM 翻译；旧配置默认使用 LLM |
