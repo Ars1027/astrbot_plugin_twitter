@@ -102,10 +102,9 @@ async def claim_link_preview(event: Any) -> bool:
 
     candidate_written = False
     try:
-        # 保留已写入的标记，使晚收到这条消息的账号不会开启新一轮仲裁。
-        if await _reaction_users(call, _CANDIDATE_EMOJI) or await _reaction_users(
-            call, _CLAIM_EMOJI
-        ):
+        # 只认同一账号留下的两个回应，群成员单点任一表情不参与仲裁。
+        candidates = await _reaction_users(call, _CANDIDATE_EMOJI)
+        if candidates & await _reaction_users(call, _CLAIM_EMOJI):
             return False
 
         await _set_reaction(call, _CANDIDATE_EMOJI)
@@ -114,20 +113,20 @@ async def claim_link_preview(event: Any) -> bool:
         candidates = await _reaction_users(call, _CANDIDATE_EMOJI)
         if self_id not in candidates:
             raise _ArbitrationError("未确认本账号的候选表情回应")
-        if self_id != min(candidates) or await _reaction_users(call, _CLAIM_EMOJI):
+        claims = await _reaction_users(call, _CLAIM_EMOJI)
+        if (candidates & claims) - {self_id}:
             return False
 
         await _set_reaction(call, _CLAIM_EMOJI)
         await asyncio.sleep(_REACTION_VISIBILITY_SECONDS)
-        if self_id != min(await _reaction_users(call, _CANDIDATE_EMOJI), default=None):
-            raise _ArbitrationError("确认解析权时无法确定本账号仍为首位候选")
         claims = await _reaction_users(call, _CLAIM_EMOJI)
-        if len(claims) != 1 or self_id not in claims:
-            raise _ArbitrationError("未确认本账号有唯一的获胜表情回应")
+        participants = claims & await _reaction_users(call, _CANDIDATE_EMOJI)
+        if self_id not in participants:
+            raise _ArbitrationError("未确认本账号的两个表情回应")
+        return self_id == min(participants)
     except _ArbitrationError as exc:
         if isinstance(exc, _ReactionUnavailable) and not candidate_written:
             logger.warning(f"QQ 群推文链接仲裁不可用，按原逻辑自动解析: {exc}")
             return True
         logger.warning(f"QQ 群推文链接仲裁失败，跳过自动解析: {exc}")
         return False
-    return True

@@ -1,3 +1,9 @@
+## v1.16.1 - 🔧 QQ 群推文链接自动解析去重 2026/12/2
+
+- 同一 QQ 群的多个 Bot 通过原消息上的表情回应协调推文解析，减少重复回复。感谢 @233Official 的贡献。([PR #38](https://github.com/Ars1027/astrbot_plugin_twitter/pull/38))
+
+---
+
 ## v1.16.0 - ✨ Telegram 支持与模块化整理 2026/11/8
 
 ### 新增功能

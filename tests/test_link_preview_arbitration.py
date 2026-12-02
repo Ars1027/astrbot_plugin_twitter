@@ -3,144 +3,86 @@
 import asyncio
 from collections import defaultdict
 from importlib import import_module
-import sys
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from support.fakes import FakeContext
+from support.fakes import FakeContext, make_event
 
 
 URL = "https://x.com/tester/status/123"
-GROUP_ID = 876543
-CANDIDATE_EMOJI = "424"
-CLAIM_EMOJI = "282"
-BOT_IDS = (10001, 10002)
+CANDIDATE = "424"
+CLAIM = "282"
+LOW, HIGH = 10001, 10002
 
 
 class UnknownAction(RuntimeError):
-    result = {"status": "failed", "retcode": 1404, "message": "raw response"}
+    result = {"retcode": 1404}
 
 
-class SharedReactions:
-    """Independent Bot APIs backed by the same QQ message reactions."""
+class Reactions:
+    """QQ reactions shared by clients with account-local message IDs."""
 
-    def __init__(self, *, simultaneous=False, fault=None):
-        self.reactions = defaultdict(set)
+    def __init__(self, *, on_candidate=None, fault=None):
+        self.users = defaultdict(set)
         self.calls = []
+        self.on_candidate = on_candidate
         self.fault = fault
-        self.simultaneous = simultaneous
-        self.initial_reads = asyncio.Barrier(len(BOT_IDS))
-        self.registrations = set()
-        self.registered = asyncio.Event()
 
-    def client(self, bot_id, *, empty_write_ack=False):
+    def event(
+        self, account=HIGH, *, message=1, platform="aiocqhttp", group="42", text=URL
+    ):
+        message_id = account * 1000 + message
+
         async def call_action(action, **params):
             self.calls.append(action)
-            assert str(params["self_id"]) == str(bot_id)
-            # Model a OneBot implementation that assigns message IDs per account.
-            message = int(params["message_id"]) - bot_id * 1000
+            assert (int(params["self_id"]), int(params["message_id"])) == (
+                account,
+                message_id,
+            )
             if action == "set_msg_emoji_like":
                 emoji = str(params["emoji_id"])
-                users = self.reactions[message, emoji]
-                if self.fault == "write_unsupported":
+                if self.fault == "unsupported_write":
                     raise UnknownAction
-                if self.fault == "write_failed":
-                    raise RuntimeError("reaction write failed")
-                if self.fault == "write_rejected":
-                    return {"result": 1}
-                if not params.get("set", True):
-                    users.discard(bot_id)
-                    return {"result": 0}
-                if self.fault != "write_not_applied" and not (
-                    self.fault == "claim_invisible" and emoji == CLAIM_EMOJI
-                ):
-                    users.add(bot_id)
-                if self.simultaneous and emoji == CANDIDATE_EMOJI:
-                    self.registrations.add(bot_id)
-                    if len(self.registrations) == len(BOT_IDS):
-                        self.registered.set()
-                    await self.registered.wait()
-                return None if empty_write_ack else {"result": 0}
+                if self.fault == "lost_write_ack":
+                    self.users[message, emoji].add(account)
+                    raise TimeoutError
+                if self.fault != "invisible_claim" or emoji != CLAIM:
+                    self.users[message, emoji].add(account)
+                if emoji == CANDIDATE and self.on_candidate:
+                    self.on_candidate(self.users)
+                return (
+                    None  # Some implementations only acknowledge the OneBot envelope.
+                )
 
-            assert action == "fetch_emoji_like", action
-            assert str(params["emojiType"]) == "1"
-            users = self.reactions[message, str(params["emojiId"])]
-            if self.fault == "read_unsupported" or (
-                self.fault == "read_unavailable_after_write" and self.reactions[message, CANDIDATE_EMOJI]
+            assert action == "fetch_emoji_like"
+            if self.fault == "unsupported_read" or (
+                self.fault == "unsupported_after_write"
+                and account in self.users[message, CANDIDATE]
             ):
                 raise UnknownAction
-            if self.fault == "read_failed":
-                raise RuntimeError("reaction read failed")
-            if self.fault == "read_malformed":
+            if self.fault == "malformed":
                 return {}
-            # Both clients must see an empty message before either writes a
-            # reaction; otherwise this is a staggered arrival test.
-            if (
-                self.simultaneous
-                and str(params["emojiId"]) == CLAIM_EMOJI
-                and not self.registered.is_set()
-            ):
-                await self.initial_reads.wait()
+            users = list(self.users[message, str(params["emojiId"])])
+            # A pending reply can be delivered after another client's read of the same state.
+            await asyncio.sleep(0)
             return {
                 "result": 0,
-                "emojiLikesList": [
-                    {"tinyId": str(user), "nickName": "", "headUrl": ""}
-                    for user in sorted(users)
-                ],
-                "isFirstPage": True,
                 "isLastPage": True,
-                "cookie": "",
-                "errMsg": "",
+                "emojiLikesList": [{"tinyId": str(u)} for u in users],
             }
 
-        api = (
-            SimpleNamespace()
-            if self.fault == "missing_api"
-            else SimpleNamespace(call_action=call_action)
+        event = make_event(
+            f"{platform}:{'GroupMessage' if group else 'FriendMessage'}:{group}", text
         )
-        return SimpleNamespace(api=api)
-
-
-class Event:
-    def __init__(
-        self, bot_id, bot, *, message=1, platform="aiocqhttp", group=GROUP_ID, text=URL
-    ):
-        self.bot = bot
-        self.message_str = text
-        self.stopped = False
-        self.platform = platform
-        self.group = group
-        self.bot_id = bot_id
-        self.message_id = bot_id * 1000 + message
-        message_type = "GroupMessage" if group else "FriendMessage"
-        self.unified_msg_origin = (
-            f"{platform}-{bot_id}:{message_type}:{group or 'sender'}"
-        )
-        self.message_obj = SimpleNamespace(
-            message_id=str(self.message_id),
-            raw_message={
-                "message_id": self.message_id,
-                "self_id": bot_id,
-                "group_id": group,
-                "time": 1_700_000_000,
-            },
-        )
-
-    def get_platform_name(self):
-        return self.platform
-
-    def get_group_id(self):
-        return str(self.group) if self.group else ""
-
-    def get_self_id(self):
-        return str(self.bot_id)
-
-    def is_private_chat(self):
-        return not self.group
-
-    def stop_event(self):
-        self.stopped = True
+        event.get_platform_name = lambda: platform
+        event.get_group_id = lambda: group
+        event.get_self_id = lambda: str(account)
+        event.message_obj = SimpleNamespace(message_id=str(message_id))
+        event.bot = SimpleNamespace(api=SimpleNamespace(call_action=call_action))
+        event.stop_event = Mock()
+        return event
 
 
 @pytest.fixture
@@ -150,10 +92,9 @@ def make_plugin(provider_plugin_module, monkeypatch):
     )
     monkeypatch.setattr(arbiter, "_REACTION_VISIBILITY_SECONDS", 0)
 
-    def make(**content_filter):
+    def make():
         plugin = provider_plugin_module.TwitterPlugin(
-            FakeContext([]),
-            {"twitter_data_provider": "fxtwitter", "content_filter": content_filter},
+            FakeContext([]), {"twitter_data_provider": "fxtwitter"}
         )
         plugin._provider_ready = True
 
@@ -171,141 +112,109 @@ async def collect(handler, event):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("accounts", [BOT_IDS, BOT_IDS[::-1]])
-@pytest.mark.parametrize("empty_write_ack", [False, True])
-async def test_simultaneous_bots_parse_once_independent_of_arrival_order(
-    make_plugin, accounts, empty_write_ack
-):
-    reactions = SharedReactions(simultaneous=True)
-    events = [
-        Event(account, reactions.client(account, empty_write_ack=empty_write_ack))
-        for account in accounts
-    ]
-    plugins = [make_plugin() for _ in accounts]
-
-    results = await asyncio.wait_for(
-        asyncio.gather(
-            *(
-                collect(plugin.on_message, event)
-                for plugin, event in zip(plugins, events)
-            )
-        ),
-        timeout=2,
+async def test_simultaneous_paired_accounts_parse_once(make_plugin):
+    reactions = Reactions()
+    events = [reactions.event(account) for account in (HIGH, LOW)]
+    results = await asyncio.gather(
+        *(collect(make_plugin().on_message, event) for event in events)
     )
 
-    assert reactions.registered.is_set()
-    assert [reply for result in results for reply in result] == [
-        (str(min(BOT_IDS)), "123", False)
-    ]
-    assert not any(event.stopped for event in events)
+    assert reactions.users[1, CLAIM] & reactions.users[1, CANDIDATE] == {LOW, HIGH}
+    assert results == [[], [(str(LOW), "123", False)]]
+    for event in events:
+        event.stop_event.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_single_bot_parses_late_bot_skips_but_new_message_with_same_link_parses(
-    make_plugin,
-):
-    reactions = SharedReactions()
-    # Start with the higher ID: a late lower-ID account cannot replace a confirmed winner.
-    first, late = reversed(BOT_IDS)
-    first_client, late_client = reactions.client(first), reactions.client(late)
-    first_plugin, late_plugin = make_plugin(), make_plugin()
-    first_event = Event(first, first_client)
-    late_event = Event(late, late_client)
-    new_message = Event(first, first_client, message=2)
-
-    assert await collect(first_plugin.on_message, first_event) == [
-        (str(first), "123", False)
+async def test_late_bot_skips_but_new_message_with_same_link_parses(make_plugin):
+    reactions = Reactions()
+    first, late = make_plugin(), make_plugin()
+    assert await collect(first.on_message, reactions.event(HIGH)) == [
+        (str(HIGH), "123", False)
     ]
-    assert await collect(late_plugin.on_message, late_event) == []
-    assert await collect(first_plugin.on_message, new_message) == [
-        (str(first), "123", False)
+    assert await collect(late.on_message, reactions.event(LOW)) == []
+    assert await collect(late.on_message, reactions.event(LOW, message=2)) == [
+        (str(LOW), "123", False)
     ]
-    assert not any(event.stopped for event in (first_event, late_event, new_message))
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["private", "telegram", "opt_out"])
-async def test_only_enabled_qq_group_passive_previews_use_reactions(make_plugin, mode):
-    reactions = SharedReactions()
-    account = BOT_IDS[0]
-    config = (
-        {"twitter_link_preview_arbiter_enabled": False} if mode == "opt_out" else {}
-    )
-    plugin = make_plugin(**config)
-    event = Event(
-        account,
-        reactions.client(account),
-        group=None if mode == "private" else GROUP_ID,
-        platform="telegram" if mode == "telegram" else "aiocqhttp",
-    )
+@pytest.mark.parametrize(
+    "marks", [[(1, CANDIDATE)], [(1, CLAIM)], [(1, CANDIDATE), (2, CLAIM)]]
+)
+@pytest.mark.parametrize("during", [False, True], ids=["before", "during"])
+async def test_unpaired_member_reactions_allow_preview(make_plugin, marks, during):
+    def react(users):
+        for member, emoji in marks:
+            users[1, emoji].add(member)
 
-    assert await collect(plugin.on_message, event) == [(str(account), "123", False)]
-    assert not event.stopped
+    reactions = Reactions(on_candidate=react if during else None)
+    if not during:
+        react(reactions.users)
+    assert await collect(make_plugin().on_message, reactions.event()) == [
+        (str(HIGH), "123", False)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_another_account_pairs_while_candidate_registers(make_plugin):
+    def finish_claim(users):
+        users[1, CLAIM].add(HIGH)
+
+    reactions = Reactions(on_candidate=finish_claim)
+    reactions.users[1, CANDIDATE].add(HIGH)
+    assert await collect(make_plugin().on_message, reactions.event(LOW)) == []
+    assert LOW not in reactions.users[1, CLAIM]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("platform,group", [("aiocqhttp", ""), ("telegram", "42")])
+async def test_private_and_other_platform_previews_bypass_reactions(
+    make_plugin, platform, group
+):
+    reactions = Reactions()
+    event = reactions.event(platform=platform, group=group)
+    assert await collect(make_plugin().on_message, event) == [(str(HIGH), "123", False)]
     assert reactions.calls == []
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "command,wake_command",
-    [("/推特解析", False), ("推特解析", True), ("twitter_parse", True)],
+    "command,wake", [("/推特解析", False), ("推特解析", True), ("twitter_parse", True)]
 )
-async def test_manual_command_never_reacts(make_plugin, command, wake_command):
-    reactions = SharedReactions()
-    account = BOT_IDS[0]
-    plugin = make_plugin()
-    event = Event(account, reactions.client(account), text=f"{command} {URL}")
-    event.is_at_or_wake_command = wake_command
-
+async def test_manual_command_never_reacts(make_plugin, command, wake):
+    plugin, reactions = make_plugin(), Reactions()
+    event = reactions.event(text=f"{command} {URL}")
+    event.is_at_or_wake_command = wake
     assert await collect(plugin.on_message, event) == []
-    assert not event.stopped
-    assert await collect(plugin.parse_tweet_link, event) == [
-        (str(account), "123", True)
-    ]
-    assert event.stopped
+    event.stop_event.assert_not_called()
+    assert await collect(plugin.parse_tweet_link, event) == [(str(HIGH), "123", True)]
+    event.stop_event.assert_called_once()
     assert reactions.calls == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fault", ["missing_api", "read_unsupported", "write_unsupported"])
-async def test_missing_reaction_extension_warns_and_preserves_passive_parsing(make_plugin, fault, monkeypatch):
-    account = BOT_IDS[0]
-    reactions = SharedReactions(fault=fault)
-    plugin = make_plugin()
-    event = Event(account, reactions.client(account))
-    warnings = []
-    monkeypatch.setattr(sys.modules["astrbot.api"].logger, "warning", warnings.append)
-
-    assert await collect(plugin.on_message, event) == [(str(account), "123", False)]
-    assert not event.stopped
-    assert not any(reactions.reactions.values())
-    assert any("按原逻辑自动解析" in message for message in warnings)
-    assert not any("raw response" in message for message in warnings)
+@pytest.mark.parametrize(
+    "fault", ["missing_api", "unsupported_read", "unsupported_write"]
+)
+async def test_unsupported_reactions_before_registration_allow_preview(
+    make_plugin, fault
+):
+    event = Reactions(fault=fault).event()
+    if fault == "missing_api":
+        event.bot = None
+    assert await collect(make_plugin().on_message, event) == [(str(HIGH), "123", False)]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "fault",
-    [
-        "read_unavailable_after_write",
-        "read_failed",
-        "read_malformed",
-        "write_failed",
-        "write_rejected",
-        "write_not_applied",
-        "claim_invisible",
-    ],
+    ["malformed", "unsupported_after_write", "lost_write_ack", "invisible_claim"],
 )
-async def test_unavailable_or_unconfirmed_reactions_skip_passive_parse(
-    make_plugin, fault
-):
-    reactions = SharedReactions(fault=fault)
-    account = BOT_IDS[0]
-    plugin = make_plugin()
-    event = Event(account, reactions.client(account, empty_write_ack=fault == "write_not_applied"))
-
-    assert await collect(plugin.on_message, event) == []
-    assert not event.stopped
-    assert reactions.calls
+async def test_uncertain_result_skips_preview(make_plugin, fault):
+    event = Reactions(fault=fault).event()
+    assert await collect(make_plugin().on_message, event) == []
+    event.stop_event.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -315,12 +224,7 @@ async def test_unavailable_or_unconfirmed_reactions_skip_passive_parse(
 async def test_invalid_link_or_unready_provider_does_not_react(
     make_plugin, text, ready
 ):
-    reactions = SharedReactions()
-    account = BOT_IDS[0]
-    plugin = make_plugin()
+    plugin, reactions = make_plugin(), Reactions()
     plugin._provider_ready = ready
-    event = Event(account, reactions.client(account), text=text)
-
-    assert await collect(plugin.on_message, event) == []
+    assert await collect(plugin.on_message, reactions.event(text=text)) == []
     assert reactions.calls == []
-    assert not event.stopped

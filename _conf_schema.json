@@ -149,12 +149,6 @@
         "labels": ["开启（自动解析）", "关闭", "开启但仅指令触发"],
         "hint": "自动解析会识别聊天中的 twitter.com / x.com 链接；仅指令触发时需使用 /推特解析 <推文链接>；关闭后两种方式均不解析"
       },
-      "twitter_link_preview_arbiter_enabled": {
-        "description": "QQ 群自动解析防重复",
-        "type": "bool",
-        "default": true,
-        "hint": "同一 QQ 群中有多个 Bot 自动解析时，通过 OneBot v11 的表情回应扩展防止重复回复。扩展未实现时记录告警并继续解析；已进入仲裁但无法确认获胜时跳过本次解析"
-      },
       "twitter_agent_query_enabled": {
         "description": "允许 Agent 查询推送摘要",
         "type": "bool",

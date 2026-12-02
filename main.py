@@ -183,9 +183,6 @@ class TwitterPlugin(Star):
                 LINK_RECOGNITION_MODE_AUTO,
             )
         )
-        self.link_preview_arbiter_enabled = bool(
-            self._cfg("content_filter", "twitter_link_preview_arbiter_enabled", True)
-        )
         self.poll_interval = max(
             1,
             int(self._cfg("basic", "twitter_poll_interval", 5)),
@@ -1232,11 +1229,7 @@ class TwitterPlugin(Star):
 
         if not self._provider_ready:
             return
-        if (
-            is_qq_group_event(event)
-            and self.link_preview_arbiter_enabled
-            and not await claim_link_preview(event)
-        ):
+        if is_qq_group_event(event) and not await claim_link_preview(event):
             return
 
         async for result in self._handle_tweet_link(
