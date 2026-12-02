@@ -25,6 +25,7 @@ from .services import (
     TweetMessageSettings,
 )
 from .services.avatar_cache_service import AvatarCacheService
+from .services.link_preview_arbiter import claim_link_preview, is_qq_group_event
 from .services.platform_support import is_telegram_event, meta_value, platform_instances
 from .twitter_api import (
     DATA_PROVIDER_FXTWITTER,
@@ -48,7 +49,7 @@ TWITTER_LINK_PATTERN = re.compile(
     r"(https?://(?:twitter\.com|x\.com)/([a-zA-Z0-9_]+)/status/(\d+))"
 )
 TWITTER_PARSE_COMMAND_PATTERN = re.compile(
-    r"^\s*/(?:推特解析|twitter_parse)(?:\s|$)",
+    r"^\s*(/)?(?:推特解析|twitter_parse)(?:\s|$)",
     re.IGNORECASE,
 )
 
@@ -181,6 +182,9 @@ class TwitterPlugin(Star):
                 "twitter_link_recognition_enabled",
                 LINK_RECOGNITION_MODE_AUTO,
             )
+        )
+        self.link_preview_arbiter_enabled = bool(
+            self._cfg("content_filter", "twitter_link_preview_arbiter_enabled", True)
         )
         self.poll_interval = max(
             1,
@@ -1217,7 +1221,9 @@ class TwitterPlugin(Star):
             return
 
         message = event.message_str or ""
-        if TWITTER_PARSE_COMMAND_PATTERN.match(message):
+        # AstrBot removes its configured wake prefix before dispatching handlers.
+        command = TWITTER_PARSE_COMMAND_PATTERN.match(message)
+        if command and (command[1] or getattr(event, "is_at_or_wake_command", False)):
             return
 
         match = TWITTER_LINK_PATTERN.search(message)
@@ -1225,6 +1231,12 @@ class TwitterPlugin(Star):
             return
 
         if not self._provider_ready:
+            return
+        if (
+            is_qq_group_event(event)
+            and self.link_preview_arbiter_enabled
+            and not await claim_link_preview(event)
+        ):
             return
 
         async for result in self._handle_tweet_link(
