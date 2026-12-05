@@ -534,3 +534,42 @@ async def test_nitter_translation_does_not_request(api_module):
 
     api._request_fxtwitter_json = request
     assert await api.get_tweet_translation("tester", "1005", "zh") is None
+
+
+def test_adapts_link_card_without_polluting_images(api_module):
+    orig_api = api_module.TwitterAPI(provider="fxtwitter", image_quality="orig")
+    large_api = api_module.TwitterAPI(provider="fxtwitter", image_quality="large")
+    raw = _fixture("fxtwitter_card_status.json")
+
+    orig_tweet = orig_api._adapt_fxtwitter_status(raw)
+    large_tweet = large_api._adapt_fxtwitter_status(raw)
+
+    assert orig_tweet["images"] == []
+    assert orig_tweet["videos"] == []
+    assert orig_tweet["card"] == {
+        "url": "https://shito1825.fanbox.cc/posts/13034553",
+        "title": "酔葵とまい｜紫藤唯",
+        "description": "クリエイターの創作活動を支えるファンコミュニティ",
+        "domain": "shito1825.fanbox.cc",
+        "image": "https://pbs.twimg.com/card_img/13034553/preview?format=jpg&name=small",
+        "has_image": True,
+    }
+    assert large_tweet["card"]["image"] == (
+        "https://pbs.twimg.com/card_img/13034553/preview?format=jpg&name=large"
+    )
+
+    no_domain = copy.deepcopy(raw)
+    no_domain["card"].pop("domain")
+    no_domain["card"]["image"] = ""
+    derived = orig_api._adapt_fxtwitter_status(no_domain)
+    assert derived["card"]["domain"] == "shito1825.fanbox.cc"
+    assert derived["card"]["has_image"] is False
+
+    empty_card = copy.deepcopy(raw)
+    empty_card["card"] = {"url": "", "title": "", "description": "", "domain": "ignored"}
+    assert orig_api._adapt_fxtwitter_status(empty_card)["card"] is None
+
+    quoted = orig_api._adapt_fxtwitter_status(
+        {"type": "status", "id": "300", "author": {"screen_name": "q"}, "quote": raw}
+    )
+    assert quoted["quote"]["card"]["title"] == "酔葵とまい｜紫藤唯"

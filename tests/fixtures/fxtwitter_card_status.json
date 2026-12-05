@@ -1,0 +1,33 @@
+{
+  "type": "status",
+  "id": "2128481156689780927",
+  "url": "https://x.com/shitoon189/status/2128481156689780927",
+  "text": "FANBOX更新しました！",
+  "created_at": "Wed Dec 02 12:00:00 +0000 2026",
+  "author": {
+    "type": "profile",
+    "id": "189",
+    "name": "紫藤唯",
+    "screen_name": "shitoon189",
+    "avatar_url": "https://pbs.twimg.com/profile_images/189/avatar.jpg",
+    "verification": {"verified": false}
+  },
+  "replies": 3,
+  "reposts": 12,
+  "likes": 85,
+  "views": 1200,
+  "possibly_sensitive": false,
+  "replying_to": null,
+  "media": {},
+  "card": {
+    "url": "https://shito1825.fanbox.cc/posts/13034553",
+    "title": "酔葵とまい｜紫藤唯",
+    "description": "クリエイターの創作活動を支えるファンコミュニティ",
+    "domain": "shito1825.fanbox.cc",
+    "image": {
+      "width": 800,
+      "height": 419,
+      "url": "https://pbs.twimg.com/card_img/13034553/preview?format=jpg&name=small"
+    }
+  }
+}

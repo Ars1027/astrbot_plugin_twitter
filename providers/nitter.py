@@ -305,6 +305,19 @@ class NitterProviderMixin:
                 return True
         return False
 
+    def _resolve_card_image(self, img: Tag) -> str:
+        """解析 Nitter 卡片或文章内图片标签对应的绝对 URL。"""
+        parent = img.find_parent("a")
+        href = str(parent.get("href", "")) if parent else ""
+        parts = urlsplit(href)
+        is_image_link = parts.path.startswith("/pic/") or bool(
+            re.search(r"\.(?:jpe?g|png|gif|webp)(?::orig)?$", parts.path, re.I)
+        )
+        src = str(img.get("src", "")).strip()
+        return self._absolute_url(self._build_image_url(
+            href if is_image_link else src, src,
+        ))
+
     async def _attach_nitter_article(
         self, tweet: dict, container: Tag, tweet_id: str,
         include_nested_quotes: bool = False,
@@ -317,22 +330,10 @@ class NitterProviderMixin:
         preview = card.select_one(".card-description")
         cover = card.select_one("img")
 
-        def resolve_image(img: Tag) -> str:
-            parent = img.find_parent("a")
-            href = str(parent.get("href", "")) if parent else ""
-            parts = urlsplit(href)
-            is_image_link = parts.path.startswith("/pic/") or bool(
-                re.search(r"\.(?:jpe?g|png|gif|webp)(?::orig)?$", parts.path, re.I)
-            )
-            src = str(img.get("src", ""))
-            return self._absolute_url(self._build_image_url(
-                href if is_image_link else src, src,
-            ))
-
         article = {
             "title": title.get_text(strip=True) if title else "",
             "preview_text": preview.get_text(" ", strip=True) if preview else "",
-            "cover": resolve_image(cover) if cover else "", "blocks": [],
+            "cover": self._resolve_card_image(cover) if cover else "", "blocks": [],
             "url": f"https://x.com/{tweet.get('username')}/status/{tweet_id}",
         }
         # Nitter 的文章入口使用推文 ID，而非 X article ID；请求固定为当前实例。
@@ -341,10 +342,74 @@ class NitterProviderMixin:
                 client = await self._get_client()
                 response = await client.get(f"{self.nitter_url}/i/article/{tweet_id}", timeout=20.0)
                 if response.status_code == 200:
-                    article = parse_nitter_article(response.text, article, resolve_image, self._absolute_url)
+                    article = parse_nitter_article(
+                        response.text, article, self._resolve_card_image, self._absolute_url,
+                    )
             except Exception as exc:
                 logger.warning(f"获取 Nitter 文章正文失败，使用摘要: {type(exc).__name__}")
         attach_article(tweet, article)
+
+    def _extract_nitter_card(
+        self, container: Tag, include_nested_quotes: bool = False
+    ) -> Optional[dict]:
+        """从 Nitter 容器中提取非文章链接卡片。"""
+        card_elem = next(
+            (
+                c
+                for c in container.select(".card")
+                if "article-card" not in (c.get("class") or [])
+                and (
+                    include_nested_quotes
+                    or not self._is_nested_quote_element(c, container)
+                )
+            ),
+            None,
+        )
+        if not card_elem:
+            return None
+
+        link_elem = (
+            card_elem
+            if card_elem.name == "a"
+            else card_elem.select_one("a.card-container, a[href]")
+        )
+        raw_href = str(link_elem.get("href") or "").strip() if link_elem else ""
+        if raw_href.startswith(("http://", "https://")):
+            url = raw_href
+        elif raw_href.startswith("/"):
+            url = self._absolute_url(raw_href)
+        else:
+            url = ""
+        if not url.startswith(("http://", "https://")):
+            url = ""
+
+        title_elem = card_elem.select_one(".card-title")
+        desc_elem = card_elem.select_one(".card-description")
+        dest_elem = card_elem.select_one(".card-destination")
+        title = title_elem.get_text(" ", strip=True) if title_elem else ""
+        description = desc_elem.get_text(" ", strip=True) if desc_elem else ""
+        domain = dest_elem.get_text(" ", strip=True) if dest_elem else ""
+        if not domain and url:
+            domain = urlsplit(url).netloc
+
+        image_url = ""
+        img = card_elem.select_one(".card-image img") or card_elem.select_one("img")
+        if img:
+            candidate = self._resolve_card_image(img)
+            if candidate.startswith(("http://", "https://")):
+                image_url = candidate
+
+        if not (url or title or description or image_url):
+            return None
+
+        return {
+            "url": url,
+            "title": title,
+            "description": description,
+            "domain": domain,
+            "image": image_url,
+            "has_image": bool(image_url),
+        }
 
     async def _get_nitter_user_info(self, username: str) -> dict:
         """执行 Nitter 数据源请求，使用 TwitterAPI 的共享状态。"""
@@ -505,11 +570,24 @@ class NitterProviderMixin:
                     "date": self._extract_date(quote_elem),
                     "tweet_id": quote_id_match.group(1) if quote_id_match else "",
                     "text": quote_text_elem.get_text(strip=True) if quote_text_elem else "",
+                    "card": None,
                     **({"images": [], "videos": [], "video_previews": []}
                        if quote_live_stream else self._extract_nitter_media(
                            quote_elem, include_nested_quotes=True,
                        )),
                 }
+
+            # 主贴与引用帖分别提取链接卡片，异常独立降级。
+            for part, container, nested in (
+                (result, main_tweet, False), (result.get("quote"), quote_elem, True),
+            ):
+                if part is not None and container is not None:
+                    try:
+                        part["card"] = self._extract_nitter_card(
+                            container, include_nested_quotes=nested,
+                        )
+                    except Exception as exc:
+                        logger.warning(f"解析 Nitter 链接卡片失败，跳过卡片: {exc}")
 
             # 主贴与引用帖分别跟进文章页，禁止使用页面中其他推文的卡片。
             for part, container, nested in (
