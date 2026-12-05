@@ -429,7 +429,7 @@
   {% macro link_card(card) %}
     {% if card %}
     <section class="link-card">
-      {% if card.has_image and card.image %}
+      {% if card.image %}
         <div class="link-card-media">
           <img src="{{ card.image|e }}" alt="" onerror="this.parentElement.hidden=true">
         </div>

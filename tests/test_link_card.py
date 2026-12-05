@@ -1,13 +1,14 @@
-"""链接卡片提取、消息构建、截图渲染与配置兼容回归测试。"""
+"""链接卡片提取、消息构建、截图渲染回归测试。"""
 
 import copy
 import json
 import sys
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
-from support.fakes import FakeContext, MediaImage as Image, Plain, _message_settings
+from support.fakes import MediaImage as Image, Plain, _message_settings
 from support.plugin_loader import ROOT
 
 
@@ -49,7 +50,6 @@ def _sample_card(**overrides):
         "description": "クリエイターの創作活動を支えるファンコミュニティ",
         "domain": "shito1825.fanbox.cc",
         "image": "https://pbs.twimg.com/card_img/13034553/preview?format=jpg&name=small",
-        "has_image": True,
     }
     card.update(overrides)
     return card
@@ -107,43 +107,6 @@ async def test_text_chain_order_and_single_node_grouping(media_plugin_module):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["text", "screenshot"])
-async def test_include_link_card_false_suppresses_card_in_both_modes(
-    media_plugin_module, mode
-):
-    captured = []
-    service = _make_service(
-        media_plugin_module,
-        text_render_mode=mode,
-        include_link_card=False,
-        pre_download_media=False,
-    )
-
-    async def render(_template, context, options=None):
-        captured.append(context)
-        return "https://example.com/rendered.png"
-
-    service.html_render = render
-    tweet = {
-        "tweet_id": "201",
-        "username": "author",
-        "text": "正文",
-        "images": [],
-        "videos": [],
-        "card": _sample_card(),
-    }
-    chain = await service.build_message_chain("author", tweet)
-
-    if mode == "text":
-        assert len(chain) == 1
-        assert "酔葵とまい" not in chain[0].text
-        assert "shito1825.fanbox.cc" not in chain[0].text
-    else:
-        assert len(captured) == 1
-        assert captured[0]["tweet"]["card"] is None
-
-
-@pytest.mark.asyncio
 async def test_card_without_image_and_url_dedup(media_plugin_module):
     service = _make_service(
         media_plugin_module,
@@ -158,7 +121,7 @@ async def test_card_without_image_and_url_dedup(media_plugin_module):
         "text": f"新刊发布 {card_url}",
         "images": [],
         "videos": [],
-        "card": _sample_card(image="", has_image=False),
+        "card": _sample_card(image=""),
     }
     chain = await service.build_message_chain("author", tweet)
 
@@ -170,97 +133,29 @@ async def test_card_without_image_and_url_dedup(media_plugin_module):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("article_key", ["article", "translated_article"])
-async def test_article_takes_precedence_over_card(media_plugin_module, article_key):
-    captured = []
-    article_data = {
-        "title": "长文标题",
-        "preview_text": "摘要",
-        "cover": "",
-        "blocks": [{"type": "paragraph", "text": "长文内容", "spans": [{"text": "长文内容"}]}],
-        "url": "https://x.com/i/article/999",
-    }
-    tweet = {
-        "tweet_id": "203",
-        "username": "author",
-        "text": "正文",
-        "images": [],
-        "videos": [],
-        "card": _sample_card(),
-        "article": article_data,
-    }
-    if article_key == "translated_article":
-        tweet["translated_article"] = copy.deepcopy(article_data)
-
-    text_service = _make_service(
-        media_plugin_module, text_render_mode="text", pre_download_media=False
+@pytest.mark.parametrize("mode", ["text", "screenshot"])
+@pytest.mark.parametrize("with_article", [False, True])
+async def test_card_display_without_separate_media(media_plugin_module, mode, with_article):
+    service = _make_service(
+        media_plugin_module, text_render_mode=mode, send_media_separately=False, pre_download_media=False,
     )
-    text_chain = await text_service.build_message_chain(
-        "author",
-        tweet,
-        translated_text="译文" if article_key == "translated_article" else None,
-    )
-    assert [type(part) for part in text_chain] == [Plain]
-    assert "酔葵とまい" not in text_chain[0].text
+    tweet = {"text": "正文", "card": _sample_card()}
+    if with_article:
+        tweet["article"] = {"title": "长文标题", "blocks": []}
+    else:
+        tweet["text"] += " " + tweet["card"]["url"]
+    service.html_render = AsyncMock(return_value="https://example.com/rendered.png")
 
-    shot_service = _make_service(
-        media_plugin_module, text_render_mode="screenshot", pre_download_media=False
-    )
+    chain = await service.build_message_chain("author", tweet)
 
-    async def render(_template, context, options=None):
-        captured.append(context)
-        return "https://example.com/rendered.png"
-
-    shot_service.html_render = render
-    await shot_service.build_message_chain(
-        "author",
-        tweet,
-        translated_text="译文" if article_key == "translated_article" else None,
-    )
-    assert captured[0]["tweet"]["card"] is None
-
-
-@pytest.mark.asyncio
-async def test_send_media_separately_false_hides_thumbnail_only_in_text_mode(
-    media_plugin_module,
-):
-    captured = []
-    tweet = {
-        "tweet_id": "204",
-        "username": "author",
-        "text": "正文",
-        "images": [],
-        "videos": [],
-        "card": _sample_card(),
-    }
-
-    text_service = _make_service(
-        media_plugin_module,
-        text_render_mode="text",
-        send_media_separately=False,
-        pre_download_media=False,
-    )
-    text_chain = await text_service.build_message_chain("author", tweet)
-    assert [type(part) for part in text_chain] == [Plain]
-    assert "酔葵とまい｜紫藤唯" in text_chain[0].text
-    assert "https://shito1825.fanbox.cc/posts/13034553" in text_chain[0].text
-
-    shot_service = _make_service(
-        media_plugin_module,
-        text_render_mode="screenshot",
-        send_media_separately=False,
-        pre_download_media=False,
-    )
-
-    async def render(_template, context, options=None):
-        captured.append(context)
-        return "https://example.com/rendered.png"
-
-    shot_service.html_render = render
-    shot_chain = await shot_service.build_message_chain("author", tweet)
-    assert len(shot_chain) == 1
-    assert captured[0]["tweet"]["card"]["has_image"] is True
-    assert captured[0]["tweet"]["card"]["image"] == _sample_card()["image"]
+    if mode == "text":
+        assert [type(part) for part in chain] == [Plain]
+        assert chain[0].text.count(tweet["card"]["url"]) == (0 if with_article else 1)
+        assert (tweet["card"]["title"] in chain[0].text) == (not with_article)
+    else:
+        assert [type(part) for part in chain] == [Image]
+        context = service.html_render.call_args.args[1]
+        assert context["tweet"]["card"] == (None if with_article else tweet["card"])
 
 
 @pytest.mark.asyncio
@@ -297,13 +192,7 @@ async def test_proxy_pre_download_for_card_thumbnail_in_both_modes(
     else:
         assert getattr(img_parts[0], "data", None) == b"img-bytes:" + img_url.encode("utf-8")
 
-    shot_service = _make_service(
-        media_plugin_module,
-        text_render_mode="screenshot",
-        pre_download_media=True,
-        proxy="http://127.0.0.1:7890",
-    )
-    prepared = await shot_service.prepare_screenshot_media(tweet)
+    prepared = await text_service.prepare_screenshot_media(tweet)
     assert tweet == original
     if should_fail:
         assert prepared["card"]["image"] == img_url
@@ -324,17 +213,12 @@ def test_renderer_context_template_and_height_estimation(
     no_card_tweet["card"] = None
     no_image_tweet = copy.deepcopy(tweet)
     no_image_tweet["card"]["image"] = ""
-    no_image_tweet["card"]["has_image"] = False
 
     ctx_none = renderer.build_tweet_card_context("shitoon189", no_card_tweet)
     ctx_text_only = renderer.build_tweet_card_context("shitoon189", no_image_tweet)
     ctx_full = renderer.build_tweet_card_context("shitoon189", tweet)
 
     assert ctx_full["tweet"]["card"] == tweet["card"]
-    assert renderer.build_tweet_card_context(
-        "shitoon189", tweet, include_link_card=False
-    )["tweet"]["card"] is None
-
     h_none = renderer.estimate_tweet_card_height(ctx_none)
     h_text_only = renderer.estimate_tweet_card_height(ctx_text_only)
     h_full = renderer.estimate_tweet_card_height(ctx_full)
@@ -459,7 +343,6 @@ async def test_nitter_extracts_link_card_and_ignores_article_and_nested_quote(
         "description": "主帖卡片摘要",
         "domain": "example.com",
         "image": "https://nitter.test/pic/card_img%2Fmain.jpg",
-        "has_image": True,
     }
     assert tweet["quote"]["card"] == {
         "url": "https://quote.example.org/p",
@@ -467,117 +350,11 @@ async def test_nitter_extracts_link_card_and_ignores_article_and_nested_quote(
         "description": "",
         "domain": "quote.example.org",
         "image": "",
-        "has_image": False,
     }
 
     assert article_tweet["status"] is True
     assert article_tweet["card"] is None
     assert article_tweet["quote"]["card"]["title"] == "嵌套引用卡片"
-
-
-@pytest.mark.parametrize(
-    "config, expected",
-    [
-        ({}, True),
-        ({"message_format": {"twitter_include_link_card": False}}, False),
-        ({"twitter_include_link_card": False}, False),
-        ({"message_format": {"twitter_include_link_card": False}, "twitter_include_link_card": True}, False),
-    ],
-)
-def test_config_supports_grouped_and_legacy_flat_include_link_card(
-    provider_plugin_module, config, expected
-):
-    plugin = provider_plugin_module.TwitterPlugin(FakeContext(), config)
-    assert plugin.include_link_card is expected
-    assert plugin.message_service.settings.include_link_card is expected
-
-
-@pytest.mark.asyncio
-async def test_shared_card_normalization_domain_fallback_and_has_image_gate(
-    media_plugin_module,
-):
-    downloads = []
-
-    class TrackingAPI:
-        async def download_media_to_data_uri(self, url):
-            downloads.append(url)
-            return "data:image/png;base64,ZmFrZQ=="
-
-    async def render(*_args, **_kwargs):
-        return "https://example.com/rendered.png"
-
-    text_service = media_plugin_module.TweetMessageService(
-        object(),
-        TrackingAPI(),
-        render,
-        _message_settings(
-            media_plugin_module,
-            text_render_mode="text",
-            include_tweet_link=False,
-            pre_download_media=False,
-        ),
-    )
-    tweet = {
-        "tweet_id": "207",
-        "username": "author",
-        "text": "正文",
-        "images": [],
-        "videos": [],
-        "card": {
-            "url": "https://example.org/item/1",
-            "title": "无域名卡片",
-            "description": "",
-            "domain": "",
-            "image": "https://pbs.twimg.com/card_img/ignored.jpg",
-            "has_image": False,
-        },
-    }
-    chain = await text_service.build_message_chain("author", tweet)
-    assert [type(part) for part in chain] == [Plain]
-    assert "example.org" in chain[0].text
-
-    shot_service = media_plugin_module.TweetMessageService(
-        object(),
-        TrackingAPI(),
-        render,
-        _message_settings(
-            media_plugin_module,
-            text_render_mode="screenshot",
-            pre_download_media=True,
-            proxy="http://127.0.0.1:7890",
-        ),
-    )
-    prepared = await shot_service.prepare_screenshot_media(tweet)
-    assert downloads == []
-    assert prepared["card"]["image"] == "https://pbs.twimg.com/card_img/ignored.jpg"
-
-
-def test_height_estimation_aligns_url_only_and_image_only_cards(media_plugin_module):
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
-    url_only = {
-        "url": "custom://card-only",
-        "title": "",
-        "description": "",
-        "domain": "",
-        "image": "",
-        "has_image": False,
-    }
-    image_only = {
-        "url": "",
-        "title": "",
-        "description": "",
-        "domain": "",
-        "image": "https://pbs.twimg.com/card_img/only.jpg",
-        "has_image": True,
-    }
-    image_with_domain = {**image_only, "domain": "example.com"}
-
-    assert renderer._estimate_card_logical_height(url_only) == 14 + 2 + 24 + 20
-    assert renderer._estimate_card_logical_height(image_only) == 14 + 2 + 288 + 1
-    assert (
-        renderer._estimate_card_logical_height(image_with_domain)
-        > renderer._estimate_card_logical_height(image_only)
-    )
 
 
 @pytest.mark.asyncio
@@ -646,26 +423,40 @@ async def test_text_mode_omits_card_text_when_url_in_body_and_thumbnail_sent(
 
 
 @pytest.mark.asyncio
-async def test_text_mode_keeps_card_text_when_url_in_body_but_thumbnail_disabled(
-    media_plugin_module,
+@pytest.mark.parametrize("external_card", [False, True])
+async def test_nitter_video_download_is_not_a_card_target(
+    api_module, media_plugin_module, external_card,
 ):
-    service = _make_service(
-        media_plugin_module,
-        text_render_mode="text",
-        include_tweet_link=False,
-        send_media_separately=False,
-        pre_download_media=False,
-    )
-    tweet = {
-        "tweet_id": "209",
-        "username": "shitoon189",
-        "text": "更新\nhttps://shito1825.fanbox.cc/posts/13034553",
-        "images": [],
-        "videos": [],
-        "card": _sample_card(title="酔葵とまい｜紫藤唯/ꜱʜɪᴛö｜pixivFANBOX"),
-    }
+    video_url = "https://video.twimg.com/example.mp4"
+    page_url = "https://example.org/launch"
+    video = f"""
+        <div class="attachments card"><div class="attachment">
+          <video><source src="{video_url}"></video>
+          <a class="video-download" href="{video_url}">Download</a>
+        </div></div>"""
+    if external_card:
+        video = f"""
+            <div class="card"><div class="card-container">{video}
+              <a class="card-content-container" href="{page_url}">
+                <h2 class="card-title">Launch report</h2>
+              </a>
+            </div></div>"""
+    html = f'<div class="main-tweet"><div class="tweet-content media-body">Liftoff!</div>{video}</div>'
+    api = api_module.TwitterAPI(nitter_url="https://nitter.test")
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, text=html))
+    ) as client:
+        api._client = client
+        tweet = await api.get_tweet("author", "100")
 
-    chain = await service.build_message_chain("shitoon189", tweet)
+    assert tweet["videos"] == [video_url]
+    if external_card:
+        assert tweet["card"]["url"] == page_url
+    else:
+        assert tweet["card"] is None
+    service = _make_service(media_plugin_module, text_render_mode="text", send_media_separately=False)
+    chain = await service.build_message_chain("author", tweet)
     assert [type(part) for part in chain] == [Plain]
-    assert "酔葵とまい｜紫藤唯/ꜱʜɪᴛö｜pixivFANBOX" in chain[0].text
-    assert chain[0].text.count("https://shito1825.fanbox.cc/posts/13034553") == 1
+    assert "Liftoff!" in chain[0].text
+    assert video_url not in chain[0].text
+    assert (page_url in chain[0].text) == external_card

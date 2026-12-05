@@ -356,12 +356,8 @@ class NitterProviderMixin:
         card_elem = next(
             (
                 c
-                for c in container.select(".card")
-                if "article-card" not in (c.get("class") or [])
-                and (
-                    include_nested_quotes
-                    or not self._is_nested_quote_element(c, container)
-                )
+                for c in container.select(".card:not(.article-card):not(.attachments)")
+                if include_nested_quotes or not self._is_nested_quote_element(c, container)
             ),
             None,
         )
@@ -371,7 +367,7 @@ class NitterProviderMixin:
         link_elem = (
             card_elem
             if card_elem.name == "a"
-            else card_elem.select_one("a.card-container, a[href]")
+            else card_elem.select_one("a.card-container[href], a.card-content-container[href]")
         )
         raw_href = str(link_elem.get("href") or "").strip() if link_elem else ""
         if raw_href.startswith(("http://", "https://")):
@@ -408,7 +404,6 @@ class NitterProviderMixin:
             "description": description,
             "domain": domain,
             "image": image_url,
-            "has_image": bool(image_url),
         }
 
     async def _get_nitter_user_info(self, username: str) -> dict:

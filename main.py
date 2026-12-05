@@ -233,13 +233,6 @@ class TwitterPlugin(Star):
                 "twitter_retweet_include_link",
             )
         )
-        self.include_link_card = bool(
-            self._cfg(
-                "message_format",
-                "twitter_include_link_card",
-                True,
-            )
-        )
         self.text_render_mode = str(
             self._cfg(
                 "message_format",
@@ -389,7 +382,6 @@ class TwitterPlugin(Star):
                 no_text=self.no_text,
                 send_media_separately=self.send_media_separately,
                 include_tweet_link=self.include_tweet_link,
-                include_link_card=self.include_link_card,
                 text_render_mode=self.text_render_mode,
                 screenshot_theme=self.screenshot_theme,
                 video_max_size_mb=self.video_max_size_mb,

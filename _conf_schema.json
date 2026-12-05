@@ -121,12 +121,6 @@
         "type": "bool",
         "default": true,
         "hint": "开启后消息末尾附带对应 X/Twitter 帖子链接；关闭后轮询推送、推特测试和链接识别解析出的推文消息都不附带帖子链接"
-      },
-      "twitter_include_link_card": {
-        "description": "推送消息包含链接卡片",
-        "type": "bool",
-        "default": true,
-        "hint": "开启后在文字模式和截图模式中展示推文附带的外部链接卡片（如 Fanbox、Pixiv 等）；文字模式下卡片缩略图跟随“单独发送推文媒体资源”开关"
       }
     }
   },

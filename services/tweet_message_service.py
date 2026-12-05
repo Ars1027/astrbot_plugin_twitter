@@ -57,7 +57,6 @@ class TweetMessageSettings:
     translate_timeout_seconds: int = 60
     translate_method: str = "llm"
     translate_native_lang: str = "zh"
-    include_link_card: bool = True
 
 
 @dataclass(slots=True)
@@ -504,12 +503,6 @@ class TweetMessageService:
             return article_text(article, lead, include_link=self.settings.include_tweet_link)
         return str(translated_text or tweet.get("text") or "")
 
-    def _effective_link_card(self, tweet_info: dict) -> dict | None:
-        """返回当前配置和正文下实际可展示的主帖链接卡片。"""
-        return effective_link_card(
-            tweet_info, include_link_card=self.settings.include_link_card
-        )
-
     @staticmethod
     def _text_contains_url(text: str, url: str) -> bool:
         """判断文本中是否已包含目标链接（兼容尾部斜杠及 Nitter 省略协议的链接展示）。"""
@@ -541,7 +534,7 @@ class TweetMessageService:
         text_emitted: bool = True,
     ) -> None:
         """在文字模式消息链中追加主帖链接卡片的文字与缩略图。"""
-        card = self._effective_link_card(tweet_info)
+        card = effective_link_card(tweet_info)
         if not card:
             return
 
@@ -555,11 +548,7 @@ class TweetMessageService:
                 or self._text_contains_url(rendered, card["url"])
             )
         )
-        can_send_thumbnail = bool(
-            card["has_image"]
-            and card["image"]
-            and self.settings.send_media_separately
-        )
+        can_send_thumbnail = card["image"] and self.settings.send_media_separately
 
         # 正文已含卡片链接且会直接发送缩略图时，不再把外部站点标题/域名（如 pixivFANBOX）拼进正文。
         if not (url_in_text and can_send_thumbnail):
@@ -785,7 +774,6 @@ class TweetMessageService:
                 translate_model=translate_model,
                 theme=self.settings.screenshot_theme,
                 include_tweet_link=self.settings.include_tweet_link,
-                include_link_card=self.settings.include_link_card,
             )
             pages = tweet_card_page_contexts(context)
             for page_number, page_context in enumerate(pages, 1):
@@ -861,9 +849,9 @@ class TweetMessageService:
                     if url:
                         item[media_field] = await self.download_to_data_uri_safe(url) or url
 
-        card = self._effective_link_card(result)
-        if card and card["has_image"] and card["image"]:
-            result["card"]["image"] = (
+        card = effective_link_card(result)
+        if card and card["image"]:
+            card["image"] = (
                 await self.download_to_data_uri_safe(card["image"]) or card["image"]
             )
 

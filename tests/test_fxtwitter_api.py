@@ -552,7 +552,6 @@ def test_adapts_link_card_without_polluting_images(api_module):
         "description": "クリエイターの創作活動を支えるファンコミュニティ",
         "domain": "shito1825.fanbox.cc",
         "image": "https://pbs.twimg.com/card_img/13034553/preview?format=jpg&name=small",
-        "has_image": True,
     }
     assert large_tweet["card"]["image"] == (
         "https://pbs.twimg.com/card_img/13034553/preview?format=jpg&name=large"
@@ -563,7 +562,7 @@ def test_adapts_link_card_without_polluting_images(api_module):
     no_domain["card"]["image"] = ""
     derived = orig_api._adapt_fxtwitter_status(no_domain)
     assert derived["card"]["domain"] == "shito1825.fanbox.cc"
-    assert derived["card"]["has_image"] is False
+    assert derived["card"]["image"] == ""
 
     empty_card = copy.deepcopy(raw)
     empty_card["card"] = {"url": "", "title": "", "description": "", "domain": "ignored"}

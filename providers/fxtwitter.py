@@ -579,7 +579,6 @@ class FxTwitterProviderMixin:
             "description": description,
             "domain": domain,
             "image": image_url,
-            "has_image": bool(image_url),
         }
 
     def _adapt_fxtwitter_content(

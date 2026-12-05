@@ -161,7 +161,6 @@ QQ 支持普通消息与合并转发，Telegram 按帖子发送文字、照片�
 | `twitter_collective_forward` | `false` | 轮询结束后统一发送；QQ 汇总为合并转发，Telegram 逐帖发送；需同时开启 `twitter_use_node` |
 | `twitter_collective_max_authors` | `5` | QQ 单条集体转发消息中的最多推主数 |
 | `twitter_include_tweet_link` | `true` | 在推送、测试和解析消息末尾附带帖子链接 |
-| `twitter_include_link_card` | `true` | 展示推文附带的外部链接卡片；文字模式缩略图跟随 `twitter_send_media_separately` |
 
 ### 内容与翻译
 
