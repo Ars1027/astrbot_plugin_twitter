@@ -1,6 +1,6 @@
 ## v1.17.0 - ✨ 推文外链卡片预览 2026/12/5
 
-- 支持挂在外链卡片如 Fanbox、Pixiv、Bilibili 等，感谢 @ternurarl 的贡献。([PR #39](https://github.com/Ars1027/astrbot_plugin_twitter/pull/39))
+- 支持挂载外链卡片如 Fanbox、Pixiv、Bilibili 等，感谢 @ternurarl 的贡献。([PR #39](https://github.com/Ars1027/astrbot_plugin_twitter/pull/39))
 
 ---
 
