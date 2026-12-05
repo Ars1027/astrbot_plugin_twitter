@@ -8,12 +8,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 from typing import Any
+from urllib.parse import urlsplit
 
 from astrbot.api import logger
 import astrbot.api.message_components as Comp
 
 from ..twitter_renderer import (
     build_tweet_card_context,
+    effective_link_card,
     load_tweet_card_template,
     tweet_card_render_options,
     tweet_card_page_contexts,
@@ -55,6 +57,7 @@ class TweetMessageSettings:
     translate_timeout_seconds: int = 60
     translate_method: str = "llm"
     translate_native_lang: str = "zh"
+    include_link_card: bool = True
 
 
 @dataclass(slots=True)
@@ -501,6 +504,88 @@ class TweetMessageService:
             return article_text(article, lead, include_link=self.settings.include_tweet_link)
         return str(translated_text or tweet.get("text") or "")
 
+    def _effective_link_card(self, tweet_info: dict) -> dict | None:
+        """返回当前配置和正文下实际可展示的主帖链接卡片。"""
+        return effective_link_card(
+            tweet_info, include_link_card=self.settings.include_link_card
+        )
+
+    @staticmethod
+    def _text_contains_url(text: str, url: str) -> bool:
+        """判断文本中是否已包含目标链接（兼容尾部斜杠及 Nitter 省略协议的链接展示）。"""
+        if not (text and url):
+            return False
+        if url in text:
+            return True
+        stripped = url.rstrip("/")
+        if stripped != url and re.search(rf"{re.escape(stripped)}/?(?=$|\s)", text):
+            return True
+        parts = urlsplit(url)
+        if parts.scheme in ("http", "https") and parts.path not in ("", "/"):
+            without_scheme = url[len(parts.scheme) + 3 :]
+            if without_scheme in text:
+                return True
+            stripped_no_scheme = without_scheme.rstrip("/")
+            if stripped_no_scheme != without_scheme and re.search(
+                rf"{re.escape(stripped_no_scheme)}/?(?=$|\s)", text
+            ):
+                return True
+        return False
+
+    async def append_card_section(
+        self,
+        chain: list,
+        tweet_info: dict,
+        *,
+        rendered_text: str,
+        text_emitted: bool = True,
+    ) -> None:
+        """在文字模式消息链中追加主帖链接卡片的文字与缩略图。"""
+        card = self._effective_link_card(tweet_info)
+        if not card:
+            return
+
+        raw_text = str(tweet_info.get("text") or "")
+        rendered = str(rendered_text or "")
+        url_in_text = bool(
+            text_emitted
+            and card["url"]
+            and (
+                self._text_contains_url(raw_text, card["url"])
+                or self._text_contains_url(rendered, card["url"])
+            )
+        )
+        can_send_thumbnail = bool(
+            card["has_image"]
+            and card["image"]
+            and self.settings.send_media_separately
+        )
+
+        # 正文已含卡片链接且会直接发送缩略图时，不再把外部站点标题/域名（如 pixivFANBOX）拼进正文。
+        if not (url_in_text and can_send_thumbnail):
+            lines = []
+            if card["title"]:
+                lines.append(card["title"])
+            elif card["description"]:
+                lines.append(card["description"])
+            if card["domain"]:
+                lines.append(card["domain"])
+            if card["url"] and not url_in_text:
+                lines.append(card["url"])
+
+            card_text = "\n".join(lines).strip()
+            if card_text:
+                separator = "\n\n" if chain else ""
+                self.append_to_last_plain(chain, separator + card_text)
+
+        if can_send_thumbnail:
+            try:
+                img_comp = await self.build_image_component(card["image"])
+                if img_comp is not None:
+                    chain.append(img_comp)
+            except Exception as exc:
+                logger.warning(f"添加链接卡片缩略图失败: {card['image']}, {exc}")
+
     async def build_tweet_chain(
         self,
         username: str,
@@ -547,7 +632,8 @@ class TweetMessageService:
             append_text_section(nickname)
 
         has_media = self.tweet_has_media(tweet_info)
-        if not (self.settings.no_text and has_media) and text:
+        text_emitted = not (self.settings.no_text and has_media) and bool(text)
+        if text_emitted:
             append_text_section(text)
             if translate_model and translated_text is not None:
                 append_text_section(f"（由 {translate_model} 翻译自原文）")
@@ -575,6 +661,10 @@ class TweetMessageService:
                 context_label="引用推文",
                 video_max_size_mb=video_max_size_mb,
             )
+
+        await self.append_card_section(
+            chain, tweet_info, rendered_text=text, text_emitted=text_emitted,
+        )
 
         if tweet_id and self.settings.include_tweet_link:
             append_text_section(
@@ -695,6 +785,7 @@ class TweetMessageService:
                 translate_model=translate_model,
                 theme=self.settings.screenshot_theme,
                 include_tweet_link=self.settings.include_tweet_link,
+                include_link_card=self.settings.include_link_card,
             )
             pages = tweet_card_page_contexts(context)
             for page_number, page_context in enumerate(pages, 1):
@@ -769,6 +860,12 @@ class TweetMessageService:
                     url = item.get(media_field)
                     if url:
                         item[media_field] = await self.download_to_data_uri_safe(url) or url
+
+        card = self._effective_link_card(result)
+        if card and card["has_image"] and card["image"]:
+            result["card"]["image"] = (
+                await self.download_to_data_uri_safe(card["image"]) or card["image"]
+            )
 
         return result
 

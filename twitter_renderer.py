@@ -6,6 +6,7 @@ import math
 import copy
 import unicodedata
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 TWEET_CARD_TEMPLATE_PATH = Path(__file__).with_name("asset") / "tweet_card.html"
@@ -53,6 +54,8 @@ def tweet_card_page_contexts(context: dict) -> list[dict]:
             article = target.get("article")
             if index:
                 target["text"], target["media"] = "", []
+                if "card" in target:
+                    target["card"] = None
             if not article:
                 continue
             if index >= len(pages):
@@ -158,6 +161,42 @@ def _estimate_quote_logical_height(quote: dict) -> int:
     return height
 
 
+def _estimate_card_logical_height(card: dict | None) -> int:
+    if not card:
+        return 0
+
+    height = 14 + 2
+    if card.get("has_image") and card.get("image"):
+        height += 288 + 1
+    has_body = bool(
+        card.get("domain")
+        or card.get("title")
+        or card.get("description")
+        or card.get("url")
+    )
+    if not has_body:
+        return height
+
+    height += 24
+    has_domain_line = bool(
+        card.get("domain")
+        or (
+            not card.get("title")
+            and not card.get("description")
+            and card.get("url")
+        )
+    )
+    if has_domain_line:
+        height += 20
+    title_lines = min(2, _line_count(str(card.get("title") or ""), 66))
+    if title_lines:
+        height += (2 if card.get("domain") else 0) + title_lines * 22
+    desc_lines = min(2, _line_count(str(card.get("description") or ""), 74))
+    if desc_lines:
+        height += (4 if (card.get("domain") or title_lines) else 0) + desc_lines * 20
+    return height
+
+
 def estimate_tweet_card_height(context: dict) -> int:
     """估算卡片渲染高度，用于裁剪无媒体短推文。"""
     tweet = (context or {}).get("tweet") or {}
@@ -175,6 +214,10 @@ def estimate_tweet_card_height(context: dict) -> int:
     quote_height = _estimate_quote_logical_height(tweet.get("quote") or {})
     if quote_height:
         main_height += quote_height
+
+    card_height = _estimate_card_logical_height(tweet.get("card"))
+    if card_height:
+        main_height += card_height
 
     media_height = _media_logical_height(tweet.get("media") or [], is_quote=False)
     if media_height:
@@ -254,6 +297,40 @@ def _article_media_urls(article: dict | None) -> set[str]:
     }
 
 
+def effective_link_card(
+    tweet_info: dict, *, include_link_card: bool = True
+) -> dict | None:
+    """规范化主帖链接卡片；开关关闭或存在文章时返回 None。"""
+    if (
+        not include_link_card
+        or tweet_info.get("article")
+        or tweet_info.get("translated_article")
+    ):
+        return None
+    card = tweet_info.get("card")
+    if not isinstance(card, dict):
+        return None
+    url = _text(card.get("url"))
+    title = _text(card.get("title"))
+    description = _text(card.get("description"))
+    domain = _text(card.get("domain"))
+    if not domain and url.startswith(("http://", "https://")):
+        domain = urlsplit(url).netloc
+    image = _text(card.get("image"))
+    has_image = bool(card["has_image"]) if "has_image" in card else bool(image)
+    has_image = has_image and bool(image)
+    if not (url or title or description or image):
+        return None
+    return {
+        "url": url,
+        "title": title,
+        "description": description,
+        "domain": domain,
+        "image": image,
+        "has_image": has_image,
+    }
+
+
 def build_tweet_card_context(
     username: str,
     tweet_info: dict,
@@ -261,6 +338,7 @@ def build_tweet_card_context(
     translate_model: str | None = None,
     theme: str = "dark",
     include_tweet_link: bool = True,
+    include_link_card: bool = True,
 ) -> dict:
     """构建 html_render 使用的 Jinja 上下文。"""
     theme = _text(theme).lower()
@@ -274,6 +352,9 @@ def build_tweet_card_context(
     quote = tweet_info.get("quote") or None
     retweet = tweet_info.get("retweet") or None
     article = _article_context(tweet_info, translated_text is not None)
+    card_context = effective_link_card(
+        tweet_info, include_link_card=include_link_card
+    )
     if article:
         text = _text(tweet_info.get("translated_article_lead") if translated_text is not None
                      else tweet_info.get("article_lead"))
@@ -341,6 +422,7 @@ def build_tweet_card_context(
             "translation_note": translation_note,
             "retweet_label": retweet_label,
             "quote": quote_context,
+            "card": card_context,
             "media": media,
             "media_class": _media_class(len(media)),
             "actions": _actions(tweet_info.get("stats") or {}),

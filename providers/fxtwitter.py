@@ -542,6 +542,46 @@ class FxTwitterProviderMixin:
 
         return image_urls, video_urls, video_previews
 
+    def _extract_fxtwitter_card(self, status: dict) -> Optional[dict]:
+        """从 FxTwitter 状态对象中提取标准化链接卡片。"""
+        card = status.get("card")
+        if not isinstance(card, dict):
+            return None
+
+        url = str(card.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            url = ""
+        title = str(card.get("title") or "").strip()
+        description = str(card.get("description") or "").strip()
+        domain = str(card.get("domain") or "").strip()
+        if not domain and url:
+            domain = urlsplit(url).netloc
+
+        raw_image = card.get("image")
+        if isinstance(raw_image, dict):
+            image_url = str(raw_image.get("url") or "").strip()
+        elif isinstance(raw_image, str):
+            image_url = raw_image.strip()
+        else:
+            image_url = ""
+
+        if image_url.startswith(("http://", "https://")):
+            image_url = self._apply_fxtwitter_image_quality(image_url)
+        else:
+            image_url = ""
+
+        if not (url or title or description or image_url):
+            return None
+
+        return {
+            "url": url,
+            "title": title,
+            "description": description,
+            "domain": domain,
+            "image": image_url,
+            "has_image": bool(image_url),
+        }
+
     def _adapt_fxtwitter_content(
         self, status: dict, fallback_username: str = "", fallback_id: str = ""
     ) -> dict:
@@ -563,6 +603,7 @@ class FxTwitterProviderMixin:
             "images": images,
             "videos": videos,
             "video_previews": previews,
+            "card": self._extract_fxtwitter_card(status),
         }
         attach_article(result, parse_fxtwitter_article(
             status.get("article"), self._apply_fxtwitter_image_quality,

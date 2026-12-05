@@ -313,6 +313,7 @@ class TwitterAPI(NitterProviderMixin, FxTwitterProviderMixin):
             "images": [],
             "videos": [],
             "video_previews": [],
+            "card": None,
             "quote": None,
             "retweet": None,
             "is_r18": False,
