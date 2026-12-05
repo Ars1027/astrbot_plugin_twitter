@@ -1,7 +1,6 @@
 ## v1.17.0 - ✨ 推文外链卡片预览 2026/12/5
 
-- 支持 Nitter 和 FxTwitter 主帖的外链卡片。文字模式可附带封面，截图模式展示卡片预览。关闭独立媒体发送后，封面仅保留在截图中。感谢 @ternurarl 的贡献。([PR #39](https://github.com/Ars1027/astrbot_plugin_twitter/pull/39))
-- Nitter 原生视频不再被识别为外链卡片，带视频的外链卡片使用目标页面地址。
+- 支持挂在外链卡片如 Fanbox、Pixiv、Bilibili 等，感谢 @ternurarl 的贡献。([PR #39](https://github.com/Ars1027/astrbot_plugin_twitter/pull/39))
 
 ---
 
