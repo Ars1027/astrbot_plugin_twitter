@@ -12,7 +12,8 @@ FxTwitter 两种数据源，以及自动轮询、链接解析、翻译、截图�
 ## 代码结构
 
 - `main.py`：配置读取、服务组装、插件生命周期、AstrBot 指令与事件入口。
-- `twitter_api.py`：Nitter/FxTwitter 请求、解析、分页及媒体信息获取。
+- `twitter_api.py`：两个数据源的统一 API 入口，共用 HTTP 客户端和媒体下载逻辑。
+- `providers/nitter.py` 和 `providers/fxtwitter.py`：分别处理对应数据源的请求、分页和推文解析。
 - `twitter_renderer.py`：截图模板数据整理。
 - `twitter_webui.py`：Plugin Pages 后端接口。
 - `services/subscription_service.py`：订阅 KV、并发写入、游标及转帖去重。
@@ -122,8 +123,8 @@ Python、配置或业务逻辑发生变化时运行：
 
 ```bash
 pytest -q
-ruff check main.py twitter_api.py twitter_renderer.py twitter_webui.py services tests
-python -m compileall main.py twitter_api.py twitter_renderer.py twitter_webui.py services
+ruff check main.py twitter_api.py twitter_article.py twitter_diagnostics.py twitter_renderer.py twitter_webui.py providers services tests
+python -m compileall main.py twitter_api.py twitter_article.py twitter_diagnostics.py twitter_renderer.py twitter_webui.py providers services
 python -m json.tool _conf_schema.json
 git diff --check
 ```
