@@ -119,6 +119,10 @@ FxTwitter 两种数据源，以及自动轮询、链接解析、翻译、截图�
 
 ## 验证
 
+本地开发环境用 `python -m pip install -r requirements-dev.txt` 安装测试依赖，
+用 `python -m playwright install chromium` 安装截图测试所需的浏览器。
+修改 WebUI 时运行 `node --test tests/test_webui_batch.mjs`。
+
 Python、配置或业务逻辑发生变化时运行：
 
 ```bash

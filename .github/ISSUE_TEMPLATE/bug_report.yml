@@ -1,0 +1,49 @@
+name: Bug 反馈
+description: 报告插件运行中遇到的问题
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: 插件和 AstrBot 版本
+      placeholder: 例如，插件 v1.17.0，AstrBot v4.x.x
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 消息平台
+      options:
+        - QQ
+        - Telegram
+        - 与平台无关或不确定
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: 推文数据源
+      options:
+        - Nitter
+        - FxTwitter
+        - 两者都试过
+        - 不确定或不适用
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 怎样触发这个问题？
+      description: 请写下你的操作，或说明是否在自动轮询时发生。有相关的公开推文链接也可以附上。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 你预期看到什么？实际发生了什么？
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 补充信息（选填）
+      description: 可附相关日志、截图、QQ 协议端或浏览器版本。请先隐去令牌、群号及私人消息等信息。

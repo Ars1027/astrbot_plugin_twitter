@@ -1,0 +1,15 @@
+name: 功能建议
+description: 建议新增功能或改进现有功能
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望增加或改进什么？
+      placeholder: 例如，希望在订阅管理页面一次暂停选中的几条订阅。
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 使用场景（选填）
+      description: 可以举个例子，说说你会在什么时候用到这个功能。
