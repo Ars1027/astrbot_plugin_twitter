@@ -204,7 +204,7 @@ def test_renderer_context_template_and_height_estimation(
     media_plugin_module, api_module
 ):
     jinja = pytest.importorskip("jinja2")
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
+    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.twitter_renderer"]
     tweet = api_module.TwitterAPI(provider="fxtwitter")._adapt_fxtwitter_status(
         _card_fixture()
     )

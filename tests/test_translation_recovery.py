@@ -55,7 +55,7 @@ def make_service(media_plugin_module, context, **settings):
 
 def cycle_type(media_plugin_module):
     return sys.modules[
-        f"{media_plugin_module.__package__}.services.tweet_message_service"
+        f"{media_plugin_module.__package__}.twitter_plugin.services.tweet_message_service"
     ].TranslationCycleState
 
 
@@ -242,7 +242,7 @@ async def test_partial_failure_counts_once_and_keeps_successful_part(
         translate_custom_prompt_enabled=True,
         translate_custom_prompt="翻译为{target_lang}",
     )
-    module = sys.modules[f"{media_plugin_module.__package__}.services.tweet_message_service"]
+    module = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.services.tweet_message_service"]
 
     async def no_delay(_seconds):
         pass
@@ -337,7 +337,7 @@ async def test_blocked_translation_still_delivers_and_commits_cursors(
         pass
 
     polling_module = sys.modules[
-        f"{media_plugin_module.__package__}.services.polling_service"
+        f"{media_plugin_module.__package__}.twitter_plugin.services.polling_service"
     ]
     monkeypatch.setattr(
         polling_module, "asyncio", types.SimpleNamespace(sleep=no_delay)

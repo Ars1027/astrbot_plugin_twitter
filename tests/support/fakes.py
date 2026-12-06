@@ -299,7 +299,7 @@ def clock_for(plugin, monkeypatch):
 
 def _delivery_contract(plugin_module):
     return sys.modules[
-        f"{plugin_module.__package__}.services.tweet_delivery_service"
+        f"{plugin_module.__package__}.twitter_plugin.services.tweet_delivery_service"
     ]
 
 

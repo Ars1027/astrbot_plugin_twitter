@@ -712,7 +712,7 @@ async def test_detail_failure_only_advances_cursor_to_last_success(provider_plug
     class Delivery:
         async def push_to_subscribers(self, *_args, **_kwargs):
             delivery_module = sys.modules[
-                f"{provider_plugin_module.__package__}.services.tweet_delivery_service"
+                f"{provider_plugin_module.__package__}.twitter_plugin.services.tweet_delivery_service"
             ]
             return delivery_module.DeliveryResult(
                 delivery_module.DeliveryState.DELIVERED
@@ -799,11 +799,11 @@ async def test_timeline_failure_does_not_advance_polling_cursor(provider_plugin_
 @pytest.mark.parametrize("failure", ["server_error", "repeated_cursor", "rate_limit", "transport"])
 async def test_fxtwitter_failure_scope_and_retry(provider_plugin_module, monkeypatch, failure):
     spec = importlib.util.spec_from_file_location(
-        f"{provider_plugin_module.__package__}.real_twitter_api", ROOT / "twitter_api.py"
+        f"{provider_plugin_module.__package__}.twitter_plugin.real_twitter_api", ROOT / "twitter_plugin" / "twitter_api.py"
     )
     api_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(api_module)
-    polling_module = sys.modules[f"{provider_plugin_module.__package__}.services.polling_service"]
+    polling_module = sys.modules[f"{provider_plugin_module.__package__}.twitter_plugin.services.polling_service"]
     monkeypatch.setattr(polling_module, "FxTwitterTimelineError", api_module.FxTwitterTimelineError)
 
     async def no_sleep(_seconds):
@@ -847,7 +847,7 @@ async def test_fxtwitter_failure_scope_and_retry(provider_plugin_module, monkeyp
     monkeypatch.setattr(api_module.httpx, "AsyncClient", lambda **_kwargs: client_type(
         transport=httpx.MockTransport(handler)
     ))
-    delivery_module = sys.modules[f"{provider_plugin_module.__package__}.services.tweet_delivery_service"]
+    delivery_module = sys.modules[f"{provider_plugin_module.__package__}.twitter_plugin.services.tweet_delivery_service"]
 
     class Delivery:
         collective_enabled = False

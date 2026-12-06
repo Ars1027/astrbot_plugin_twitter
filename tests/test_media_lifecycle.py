@@ -908,7 +908,7 @@ async def test_translation_credit_stays_with_body_before_images(media_plugin_mod
 @pytest.mark.asyncio
 @pytest.mark.parametrize("no_text", [False, True])
 async def test_successful_screenshot_keeps_separate_nodes(media_plugin_module, monkeypatch, no_text):
-    messages = sys.modules[f"{media_plugin_module.__package__}.services.tweet_message_service"]
+    messages = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.services.tweet_message_service"]
     monkeypatch.setattr(messages, "tweet_card_page_contexts", lambda context: [context, context])
 
     async def render(*_args, **_kwargs):
@@ -930,7 +930,7 @@ async def test_successful_screenshot_keeps_separate_nodes(media_plugin_module, m
 
 
 def test_grouped_video_only_chain_has_no_empty_node(media_plugin_module):
-    messages = sys.modules[f"{media_plugin_module.__package__}.services.tweet_message_service"]
+    messages = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.services.tweet_message_service"]
     video = Video.fromURL("https://example.com/video.mp4")
     chain = messages.TweetMessageChain([video], group_as_single_node=True)
     nodes, videos = media_plugin_module.TweetDeliveryService.split_chain_for_nodes(chain, "Tester")

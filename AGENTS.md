@@ -12,14 +12,14 @@ FxTwitter 两种数据源，以及自动轮询、链接解析、翻译、截图�
 ## 代码结构
 
 - `main.py`：配置读取、服务组装、插件生命周期、AstrBot 指令与事件入口。
-- `twitter_api.py`：两个数据源的统一 API 入口，共用 HTTP 客户端和媒体下载逻辑。
-- `providers/nitter.py` 和 `providers/fxtwitter.py`：分别处理对应数据源的请求、分页和推文解析。
-- `twitter_renderer.py`：截图模板数据整理。
-- `twitter_webui.py`：Plugin Pages 后端接口。
-- `services/subscription_service.py`：订阅 KV、并发写入、游标及转帖去重。
-- `services/tweet_message_service.py`：翻译、文本排版、截图和媒体组件构建。
-- `services/tweet_delivery_service.py`：普通消息、合并转发、视频发送及集体转发。
-- `services/polling_service.py`：轮询、推文处理顺序及游标提交。
+- `twitter_plugin/twitter_api.py`：两个数据源的统一 API 入口，共用 HTTP 客户端和媒体下载逻辑。
+- `twitter_plugin/providers/nitter.py` 和 `twitter_plugin/providers/fxtwitter.py`：分别处理对应数据源的请求、分页和推文解析。
+- `twitter_plugin/twitter_renderer.py`：截图模板数据整理。
+- `twitter_plugin/twitter_webui.py`：Plugin Pages 后端接口。
+- `twitter_plugin/services/subscription_service.py`：订阅 KV、并发写入、游标及转帖去重。
+- `twitter_plugin/services/tweet_message_service.py`：翻译、文本排版、截图和媒体组件构建。
+- `twitter_plugin/services/tweet_delivery_service.py`：普通消息、合并转发、视频发送及集体转发。
+- `twitter_plugin/services/polling_service.py`：轮询、推文处理顺序及游标提交。
 - `pages/` 与 `asset/`：WebUI 和截图模板资源。
 - `tests/`：回归测试，不参与插件运行。
 
@@ -123,8 +123,8 @@ Python、配置或业务逻辑发生变化时运行：
 
 ```bash
 pytest -q
-ruff check main.py twitter_api.py twitter_article.py twitter_diagnostics.py twitter_renderer.py twitter_webui.py providers services tests
-python -m compileall main.py twitter_api.py twitter_article.py twitter_diagnostics.py twitter_renderer.py twitter_webui.py providers services
+ruff check .
+python -m compileall -q main.py twitter_plugin
 python -m json.tool _conf_schema.json
 git diff --check
 ```

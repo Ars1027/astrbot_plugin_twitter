@@ -15,7 +15,7 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Node, Nodes, Plain
 from astrbot.api.star import Context, Star, StarTools
 
-from .services import (
+from .twitter_plugin.services import (
     PollingService,
     PollingSettings,
     SubscriptionService,
@@ -24,10 +24,10 @@ from .services import (
     TweetMessageService,
     TweetMessageSettings,
 )
-from .services.avatar_cache_service import AvatarCacheService
-from .services.link_preview_arbiter import claim_link_preview, is_qq_group_event
-from .services.platform_support import is_telegram_event, meta_value, platform_instances
-from .twitter_api import (
+from .twitter_plugin.services.avatar_cache_service import AvatarCacheService
+from .twitter_plugin.services.link_preview_arbiter import claim_link_preview, is_qq_group_event
+from .twitter_plugin.services.platform_support import is_telegram_event, meta_value, platform_instances
+from .twitter_plugin.twitter_api import (
     DATA_PROVIDER_FXTWITTER,
     DATA_PROVIDER_NITTER,
     DATA_PROVIDER_OPTIONS,
@@ -38,7 +38,7 @@ from .twitter_api import (
 )
 
 try:
-    from .twitter_webui import TwitterWebUIController
+    from .twitter_plugin.twitter_webui import TwitterWebUIController
 except ModuleNotFoundError as exc:
     if exc.name != "astrbot.api.web":
         raise

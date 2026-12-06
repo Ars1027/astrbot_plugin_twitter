@@ -279,7 +279,7 @@ def test_nitter_multiple_embedded_tweets_keep_each_container_once(api_module):
 
 
 def test_ordered_list_numbers_survive_article_pages(media_plugin_module):
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
+    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.twitter_renderer"]
     blocks = [{"type": "ordered-list-item", "text": str(i) + "正文" * 180, "spans": [{"text": str(i) + "正文" * 180}]} for i in range(1, 9)]
     article = {"title": "列表", "blocks": blocks, "cover": ""}
     context = renderer.build_tweet_card_context("author", {"article": article})
@@ -363,7 +363,7 @@ async def test_article_screenshot_failure_returns_full_text(
 def test_article_context_no_duplicate_cover_and_lossless_paging(
     media_plugin_module, api_module
 ):
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
+    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.twitter_renderer"]
     tweet = api_module.TwitterAPI(provider="fxtwitter")._adapt_fxtwitter_status(
         status()
     )
@@ -500,7 +500,7 @@ async def test_failed_article_page_keeps_cursor_and_only_retries_failed_session(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancel_at", ["second-page", "extra"])
 async def test_screenshot_receipt_only_after_all_pages_before_extra_media(media_plugin_module, cancel_at):
-    module = sys.modules[f"{media_plugin_module.__package__}.services.tweet_message_service"]
+    module = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.services.tweet_message_service"]
     pages = [Image.fromURL(f"https://example.com/{i}.png") for i in (1, 2)]
     extra = Image.fromURL("https://example.com/extra.png")
     chain = module.TweetMessageChain([*pages, Plain("https://x.com/author/status/100"), extra], required_images=pages)

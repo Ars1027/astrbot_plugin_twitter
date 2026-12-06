@@ -33,7 +33,7 @@ def webui_module(monkeypatch):
 
 @pytest.fixture
 def subscription_module(provider_plugin_module):
-    return sys.modules[f"{provider_plugin_module.__package__}.services.subscription_service"]
+    return sys.modules[f"{provider_plugin_module.__package__}.twitter_plugin.services.subscription_service"]
 
 
 @pytest.fixture
@@ -107,7 +107,7 @@ def albums(plugin_env, monkeypatch, tmp_path):
     client = plugin.context.platform_manager.platform_insts[0].client
     client.send_media_group = send_media_group
     client.send_photo = send_photo
-    message_module = sys.modules[f"{module.__package__}.services.tweet_message_service"]
+    message_module = sys.modules[f"{module.__package__}.twitter_plugin.services.tweet_message_service"]
 
     def chain(images, *, body="", required=True, link="https://x.com/tester/status/101"):
         return message_module.TweetMessageChain(

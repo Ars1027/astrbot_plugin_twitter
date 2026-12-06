@@ -8,7 +8,7 @@ import unicodedata
 from pathlib import Path
 
 
-TWEET_CARD_TEMPLATE_PATH = Path(__file__).with_name("asset") / "tweet_card.html"
+TWEET_CARD_TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "asset" / "tweet_card.html"
 TWEET_CARD_WIDTH = 760
 TWEET_CARD_RENDER_SCALE = 1.5
 

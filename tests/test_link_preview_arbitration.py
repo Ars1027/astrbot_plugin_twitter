@@ -88,7 +88,7 @@ class Reactions:
 @pytest.fixture
 def make_plugin(provider_plugin_module, monkeypatch):
     arbiter = import_module(
-        f"{provider_plugin_module.__package__}.services.link_preview_arbiter"
+        f"{provider_plugin_module.__package__}.twitter_plugin.services.link_preview_arbiter"
     )
     monkeypatch.setattr(arbiter, "_REACTION_VISIBILITY_SECONDS", 0)
 

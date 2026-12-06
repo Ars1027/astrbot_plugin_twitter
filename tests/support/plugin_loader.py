@@ -8,6 +8,7 @@ from pathlib import Path
 from . import fakes
 
 ROOT = Path(__file__).resolve().parents[2]
+PACKAGE = ROOT / 'twitter_plugin'
 
 
 def _namespace(monkeypatch, name, path):
@@ -84,7 +85,7 @@ def load_main_module(monkeypatch, *, media=False):
     star.StarTools = types.SimpleNamespace()
     for name, value in (('event', event), ('message_components', components), ('star', star)):
         monkeypatch.setitem(sys.modules, 'astrbot.api.' + name, value)
-    twitter_api = types.ModuleType(package_name + '.twitter_api')
+    twitter_api = types.ModuleType(package_name + '.twitter_plugin.twitter_api')
     twitter_api.DATA_PROVIDER_NITTER = 'nitter'
     twitter_api.DATA_PROVIDER_FXTWITTER = 'fxtwitter'
     twitter_api.DATA_PROVIDER_OPTIONS = ('nitter', 'fxtwitter')
@@ -101,7 +102,7 @@ def load_api_module(monkeypatch):
     package_name = 'twitter_api_test_package'
     _package(monkeypatch, package_name)
     _api(monkeypatch, fakes.RecordingLogger())
-    return _load(monkeypatch, package_name + '.twitter_api', ROOT / 'twitter_api.py')
+    return _load(monkeypatch, package_name + '.twitter_plugin.twitter_api', PACKAGE / 'twitter_api.py')
 
 
 def load_webui_module(monkeypatch):
@@ -116,7 +117,7 @@ def load_webui_module(monkeypatch):
     monkeypatch.setitem(sys.modules, 'astrbot.api.web', web)
     # Only platform_support is needed; do not execute services/__init__.py,
     # which eagerly imports message components from the optional AstrBot SDK.
-    _namespace(monkeypatch, package_name + '.services', ROOT / 'services')
-    module = _load(monkeypatch, package_name + '.twitter_webui', ROOT / 'twitter_webui.py')
+    _namespace(monkeypatch, package_name + '.twitter_plugin.services', PACKAGE / 'services')
+    module = _load(monkeypatch, package_name + '.twitter_plugin.twitter_webui', PACKAGE / 'twitter_webui.py')
     module.fake_request = request
     return module

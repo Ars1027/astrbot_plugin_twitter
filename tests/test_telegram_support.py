@@ -231,7 +231,7 @@ async def test_telegram_failed_screenshot_page_is_not_acknowledged(plugin_env, c
     module, make, data, _calls, _fail = plugin_env
     plugin = make(collective=collective)
     data["twitter_subs"] = {"tester": {"subscribers": {TG_GROUP: {}}}}
-    message_module = sys.modules[f"{module.__package__}.services.tweet_message_service"]
+    message_module = sys.modules[f"{module.__package__}.twitter_plugin.services.tweet_message_service"]
     pages = [Image(file=f"https://example.com/page-{index}.png") for index in (1, 2)]
 
     async def build(*_args, **_kwargs):

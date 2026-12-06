@@ -23,6 +23,8 @@ def browser():
                 headless=True,
             )
         except playwright.Error as exc:
+            if os.getenv("GITHUB_ACTIONS") == "true":
+                raise
             pytest.skip(f"未安装可用的测试浏览器: {exc}")
         yield instance
         instance.close()
@@ -35,7 +37,7 @@ def test_avatar_rendering_has_no_broken_images_or_layout_changes(
 ):
     jinja = pytest.importorskip("jinja2")
     pil = pytest.importorskip("PIL.Image")
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
+    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.twitter_renderer"]
     uri = (
         "data:image/png;base64,"
         + base64.b64encode((ROOT / "logo.png").read_bytes()).decode()
@@ -122,7 +124,7 @@ def test_avatar_rendering_has_no_broken_images_or_layout_changes(
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_article_layout_retains_lists_escapes_html_and_fits_image(media_plugin_module, browser, theme):
     jinja = pytest.importorskip("jinja2")
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
+    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.twitter_renderer"]
     article = {
         "title": "标题 <script>bad()</script>", "cover": "", "preview_text": "", "url": "",
         "blocks": [
@@ -166,7 +168,7 @@ def test_article_layout_retains_lists_escapes_html_and_fits_image(media_plugin_m
 @pytest.mark.parametrize("quoted", [False, True])
 def test_article_pages_keep_numbers_and_visible_link_targets(media_plugin_module, browser, theme, quoted):
     jinja = pytest.importorskip("jinja2")
-    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_renderer"]
+    renderer = sys.modules[f"{media_plugin_module.__package__}.twitter_plugin.twitter_renderer"]
     url = "https://example.com/report.pdf?from=article&lang=zh"
     article = {"title": "列表", "cover": "", "url": "", "blocks": [
         {"type": "ordered-list-item", "text": "正文" * 180, "spans": [{"text": "正文" * 180}], "links": [url] if i == 6 else []}
