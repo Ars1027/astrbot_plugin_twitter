@@ -1,55 +1,100 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="hero-title hero-desc">
-  <title id="hero-title">Twitter / X 推文订阅与转发</title>
-  <desc id="hero-desc">AstrBot 插件从 Nitter 或 FxTwitter 获取推文，处理后推送到多个独立订阅的聊天会话。</desc>
+  <title id="hero-title">Twitter / X 推文转发 — AstrBot 插件</title>
+  <desc id="hero-desc">支持 Nitter 与 FxTwitter 双数据源的 AstrBot 推文订阅与转发插件，提供译文、仿 X 时间线截图渲染、链接解析与 WebUI 管理，按会话独立投递至 QQ 与 Telegram。</desc>
 
-  <rect width="1200" height="420" rx="28" fill="#0d1421"/>
-  <path d="M60 223H1140" stroke="#29384e" stroke-width="2"/>
+  <defs>
+    <radialGradient id="ambient-glow" cx="82%" cy="18%" r="58%">
+      <stop offset="0%" stop-color="#1b3154" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#0d1421" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
 
-  <g id="identity" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
-    <rect x="60" y="47" width="198" height="34" rx="17" fill="#213654"/>
-    <text x="81" y="70" fill="#b4d0ff" font-size="18" font-weight="700" letter-spacing="1.2">ASTRBOT PLUGIN</text>
-    <text x="58" y="145" fill="#f3f7ff" font-size="68" font-weight="750" letter-spacing="-2">Twitter / X</text>
-    <text x="485" y="143" fill="#8bb6ff" font-size="49" font-weight="700">推文订阅与转发</text>
-    <text x="62" y="194" fill="#b4c3d9" font-size="23">追踪推主更新，按会话推送到聊天</text>
+  <!-- Canvas -->
+  <rect width="1200" height="420" rx="24" fill="#0d1421"/>
+  <rect width="1200" height="420" rx="24" fill="url(#ambient-glow)"/>
+  <rect x="1" y="1" width="1198" height="418" rx="23" fill="none" stroke="#24344d" stroke-width="2"/>
+
+  <!-- Left Column: Identity & Capability Matrix -->
+  <g id="identity-block" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <!-- Eyebrow Pill -->
+    <rect x="56" y="44" width="348" height="34" rx="17" fill="#16243a" stroke="#2d4363" stroke-width="1.5"/>
+    <circle cx="76" cy="61" r="5" fill="#6ed4aa"/>
+    <text x="92" y="66" fill="#b4d0ff" font-size="16" font-weight="700" letter-spacing="0.8">ASTRBOT PLUGIN · QQ &amp; TELEGRAM</text>
+
+    <!-- Project Title -->
+    <text x="56" y="136" font-size="52" font-weight="800" fill="#f4f8ff" letter-spacing="-1">
+      <tspan>Twitter / X </tspan><tspan fill="#8bb6ff" font-weight="750">推文转发</tspan>
+    </text>
+
+    <!-- Concrete Value Proposition -->
+    <text x="56" y="182" fill="#c6d5ea" font-size="22" font-weight="500">按会话独立订阅推主，自动追踪增量更新并精准投递</text>
+    <text x="56" y="214" fill="#c6d5ea" font-size="22" font-weight="500">集成自动翻译、仿 X 时间线截图渲染与 WebUI 工作台</text>
+
+    <!-- 2x2 Capability Chips -->
+    <g id="capability-grid">
+      <rect x="56" y="246" width="272" height="48" rx="12" fill="#151f30" stroke="#2c3f5c" stroke-width="1.5"/>
+      <circle cx="78" cy="270" r="5.5" fill="#1d9bf0"/>
+      <text x="95" y="277" fill="#e6eef9" font-size="19" font-weight="600">Nitter / FxTwitter 双源</text>
+
+      <rect x="342" y="246" width="272" height="48" rx="12" fill="#151f30" stroke="#2c3f5c" stroke-width="1.5"/>
+      <circle cx="364" cy="270" r="5.5" fill="#8bb6ff"/>
+      <text x="381" y="277" fill="#e6eef9" font-size="19" font-weight="600">深浅色 X 时间线截图</text>
+
+      <rect x="56" y="306" width="272" height="48" rx="12" fill="#151f30" stroke="#2c3f5c" stroke-width="1.5"/>
+      <circle cx="78" cy="330" r="5.5" fill="#6ed4aa"/>
+      <text x="95" y="337" fill="#e6eef9" font-size="19" font-weight="600">LLM / X 原生自动翻译</text>
+
+      <rect x="342" y="306" width="272" height="48" rx="12" fill="#151f30" stroke="#2c3f5c" stroke-width="1.5"/>
+      <circle cx="364" cy="330" r="5.5" fill="#e8bd78"/>
+      <text x="381" y="337" fill="#e6eef9" font-size="19" font-weight="600">会话级游标与失败补发</text>
+    </g>
+
+    <!-- Repository Metadata -->
+    <text x="56" y="386" fill="#7f95b5" font-family="ui-monospace, 'SFMono-Regular', Consolas, Menlo, monospace" font-size="16">astrbot_plugin_twitter · Python 3.10+ · MIT License</text>
   </g>
 
-  <g id="sources" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
-    <text x="62" y="260" fill="#91a6c3" font-size="18" font-weight="650">双数据源</text>
-    <rect x="60" y="278" width="285" height="94" rx="16" fill="#151f30" stroke="#3d5574" stroke-width="2"/>
-    <rect x="78" y="298" width="112" height="54" rx="10" fill="#213654"/>
-    <text x="134" y="332" text-anchor="middle" fill="#dceaff" font-size="23" font-weight="700">Nitter</text>
-    <rect x="199" y="298" width="128" height="54" rx="10" fill="#213654"/>
-    <text x="263" y="332" text-anchor="middle" fill="#dceaff" font-size="22" font-weight="700">FxTwitter</text>
-  </g>
+  <!-- Right Column: Project-Native Tweet Card & Multi-Session Routing Specimen -->
+  <g id="project-proof" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <!-- Simulated X Timeline Card -->
+    <rect x="660" y="42" width="484" height="202" rx="18" fill="#121824" stroke="#314563" stroke-width="1.5"/>
 
-  <path d="M362 325H402" fill="none" stroke="#8bb6ff" stroke-width="3" stroke-linecap="round"/>
-  <path d="M394 318L402 325L394 332" fill="none" stroke="#8bb6ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Avatar & Author -->
+    <circle cx="698" cy="80" r="19" fill="#213654"/>
+    <text x="698" y="87" text-anchor="middle" fill="#dceaff" font-size="20" font-weight="800">X</text>
+    <text x="728" y="77" fill="#f3f7ff" font-size="20" font-weight="700">订阅推主更新</text>
+    <circle cx="860" cy="70" r="8.5" fill="#1d9bf0"/>
+    <path d="M856 70.2L858.8 73L864.5 67.3" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="728" y="100" fill="#889cb8" font-size="16">@creator_feed · 增量轮询 &amp; 链接解析</text>
 
-  <g id="tweet-processing" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
-    <text x="423" y="260" fill="#91a6c3" font-size="18" font-weight="650">推文处理</text>
-    <rect x="420" y="278" width="340" height="94" rx="16" fill="#edf3ff"/>
-    <circle cx="451" cy="311" r="15" fill="#2865db"/>
-    <text x="451" y="318" text-anchor="middle" fill="#fff" font-size="21" font-weight="700">X</text>
-    <text x="477" y="318" fill="#17243b" font-size="22" font-weight="700">新推文</text>
-    <rect x="626" y="297" width="111" height="29" rx="14.5" fill="#d5e4ff"/>
-    <text x="681" y="317" text-anchor="middle" fill="#1b50b9" font-size="18" font-weight="650">旧 → 新</text>
-    <path d="M439 345H649" stroke="#b7c6db" stroke-width="5" stroke-linecap="round"/>
-    <path d="M439 357H580" stroke="#c9d5e5" stroke-width="5" stroke-linecap="round"/>
-  </g>
+    <!-- Cursor Order Badge -->
+    <rect x="1018" y="58" width="106" height="30" rx="15" fill="#1b2f4d" stroke="#35527d" stroke-width="1.2"/>
+    <text x="1071" y="79" text-anchor="middle" fill="#9bc0ff" font-size="16" font-weight="700">旧 → 新</text>
 
-  <path d="M777 325H817" fill="none" stroke="#8bb6ff" stroke-width="3" stroke-linecap="round"/>
-  <path d="M809 318L817 325L809 332" fill="none" stroke="#8bb6ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Original Tweet Line -->
+    <text x="684" y="134" fill="#d7e2f2" font-size="18">Timeline card rendering &amp; media delivery ready.</text>
 
-  <g id="sessions" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
-    <text x="839" y="260" fill="#91a6c3" font-size="18" font-weight="650">独立会话订阅</text>
-    <rect x="837" y="278" width="303" height="94" rx="16" fill="#151f30" stroke="#3d5574" stroke-width="2"/>
-    <rect x="855" y="294" width="266" height="28" rx="9" fill="#213654"/>
-    <circle cx="872" cy="308" r="5" fill="#6ed4aa"/>
-    <text x="890" y="315" fill="#e4ecf7" font-size="19" font-weight="650">群聊 A</text>
-    <path d="M1000 308H1090" stroke="#4a6384" stroke-width="4" stroke-linecap="round"/>
-    <rect x="855" y="329" width="266" height="28" rx="9" fill="#213654"/>
-    <circle cx="872" cy="343" r="5" fill="#6ed4aa"/>
-    <text x="890" y="350" fill="#e4ecf7" font-size="19" font-weight="650">会话 B</text>
-    <path d="M1000 343H1090" stroke="#4a6384" stroke-width="4" stroke-linecap="round"/>
+    <!-- Translation + Render Specimen Box -->
+    <rect x="684" y="148" width="436" height="78" rx="11" fill="#182437" stroke="#2b3f5e" stroke-width="1.2"/>
+    <rect x="684" y="148" width="5" height="78" rx="2.5" fill="#1d9bf0"/>
+    <text x="702" y="178" fill="#f4f8ff" font-size="19" font-weight="600">时间线截图渲染、译文与原图视频已就绪</text>
+    <text x="702" y="209" fill="#8bb6ff" font-size="16" font-weight="600">译文对照 · 引用帖嵌套卡片 · R18 / 仅媒体过滤</text>
+
+    <!-- Routing Connectors -->
+    <path d="M902 244V264M902 264H776V286M902 264H1028V286" fill="none" stroke="#4d6b94" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M770 280L776 287L782 280" fill="none" stroke="#8bb6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1022 280L1028 287L1034 280" fill="none" stroke="#8bb6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="902" cy="264" r="4.5" fill="#8bb6ff"/>
+
+    <!-- Session Target A: QQ -->
+    <rect x="660" y="290" width="234" height="90" rx="15" fill="#151f30" stroke="#354c6d" stroke-width="1.5"/>
+    <circle cx="684" cy="320" r="5.5" fill="#6ed4aa"/>
+    <text x="700" y="327" fill="#f3f7ff" font-size="20" font-weight="700">QQ 群聊 / 私聊</text>
+    <text x="684" y="358" fill="#9fb4d1" font-size="18">合并转发 · 集体汇总</text>
+
+    <!-- Session Target B: Telegram -->
+    <rect x="910" y="290" width="234" height="90" rx="15" fill="#151f30" stroke="#354c6d" stroke-width="1.5"/>
+    <circle cx="934" cy="320" r="5.5" fill="#6ed4aa"/>
+    <text x="950" y="327" fill="#f3f7ff" font-size="20" font-weight="700">Telegram 会话</text>
+    <text x="934" y="358" fill="#9fb4d1" font-size="18">群与话题 · 相册直发</text>
   </g>
 </svg>
