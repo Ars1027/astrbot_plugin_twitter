@@ -2036,6 +2036,41 @@ async def test_failed_window_survives_sliding_timeline_and_provider_failure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", ["plain", "node", "collective"])
+async def test_poll_limit_retains_unseen_tail_after_reload(review_retry_plugin_factory, transport):
+    store = {"twitter_subs": {"tester": {
+        "since_id": "100", "subscribers": {"group": {"status": True}},
+    }}}
+    writes, sent = [], []
+
+    async def save(key, value):
+        store[key] = copy.deepcopy(value)
+        if key == "twitter_subs":
+            writes.append(value["tester"]["since_id"])
+
+    async def send(_umo, message):
+        sent.append(message)
+        return True
+
+    async def timeline(username, since_id):
+        ids = ["102", "101"] if since_id == "100" else ["103"]
+        return [{"tweet_id": i, "username": username} for i in ids]
+
+    for expected in ("101", "102", "103"):
+        plugin = review_retry_plugin_factory(store, send, transport=transport, put_kv=save, max_tweets=1)
+        plugin.twitter_api.get_user_timeline_items = timeline
+        await plugin.polling_service.check_user("tester", copy.deepcopy(store["twitter_subs"]["tester"]))
+        await plugin.polling_service.flush_pending_collective()
+        author = store["twitter_subs"]["tester"]
+        assert author["since_id"] == expected
+        assert author["subscribers"]["group"]["recent_deliveries"][0]["tweet_id"] == expected
+
+    assert len(sent) == 3
+    assert writes == ["101", "102", "103"]
+    assert "pending_tweet_items" not in author
+
+
+@pytest.mark.asyncio
 async def test_collective_retry_window_has_a_fixed_admission_limit(
     review_retry_plugin_factory
 ):

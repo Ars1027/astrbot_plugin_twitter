@@ -599,32 +599,47 @@ class SubscriptionService:
                 key = self.find_key(subs, username)
                 if key is None:
                     continue
-                author_info = subs[key]
-                pending_items = self.pending_tweet_items(author_info)
-                known_ids = {item["tweet_id"] for item in pending_items}
-                for item in items:
-                    # 旧孤立回执的元数据尚未恢复，保留原回执作为重试入口。
-                    if item.get("metadata_missing"):
-                        continue
-                    tweet_id = str(item.get("tweet_id") or "")
-                    if tweet_id in known_ids or not is_uncommitted(username, tweet_id):
-                        continue
-                    pending_items.append({
-                        "tweet_id": tweet_id,
-                        "username": str(item.get("username") or username),
-                        "is_retweet": bool(item.get("is_retweet")),
-                        "retweeter_username": str(item.get("retweeter_username") or ""),
-                        "retweeter_screen_name": str(item.get("retweeter_screen_name") or ""),
-                    })
-                    known_ids.add(tweet_id)
-                if pending_items != author_info.get("pending_tweet_items", []):
-                    if pending_items:
-                        author_info["pending_tweet_items"] = pending_items
-                    else:
-                        author_info.pop("pending_tweet_items", None)
-                    changed = True
+                changed |= self._merge_pending_items(subs[key], username, items)
             if changed or history_changed:
                 await self.save_all(subs)
+
+    @classmethod
+    def _merge_pending_items(
+        cls, author: dict, username: str, items: list[dict], committed: set[str] | None = None,
+    ) -> bool:
+        """合并未提交窗口，只保留按 ID 重试所需的时间线元数据。"""
+        cursor = str(author.get("since_id") or "")
+        cursor_value = int(cursor) if cursor.isdigit() else -1
+
+        def remaining(tweet_id: str) -> bool:
+            return int(tweet_id) > cursor_value and (not committed or tweet_id not in committed)
+
+        pending = cls.pending_tweet_items(author)
+        if committed is not None:
+            pending = [item for item in pending if remaining(str(item["tweet_id"]))]
+        known = {str(item["tweet_id"]) for item in pending}
+        for item in items:
+            tweet_id = str(item.get("tweet_id") or "")
+            # 孤立回执在元数据恢复前仍由回执本身保留重试入口。
+            if item.get("metadata_missing") or not tweet_id.isdigit() or tweet_id in known:
+                continue
+            if not remaining(tweet_id):
+                continue
+            pending.append({
+                "tweet_id": tweet_id,
+                "username": str(item.get("username") or username),
+                "is_retweet": bool(item.get("is_retweet")),
+                "retweeter_username": str(item.get("retweeter_username") or ""),
+                "retweeter_screen_name": str(item.get("retweeter_screen_name") or ""),
+            })
+            known.add(tweet_id)
+        if pending == author.get("pending_tweet_items", []):
+            return False
+        if pending:
+            author["pending_tweet_items"] = pending
+        else:
+            author.pop("pending_tweet_items", None)
+        return True
 
     @staticmethod
     def pending_tweet_items(author_info: dict) -> list[dict]:
@@ -780,6 +795,7 @@ class SubscriptionService:
         since_id: str,
         *,
         recent_deliveries: tuple[RecentDelivery, ...] = (),
+        pending_tweet_items: list[dict] | None = None,
     ) -> bool:
         """一次 KV 写入提交已处理条目、单调游标及成功会话的历史。"""
         normalized_ids = [
@@ -832,19 +848,9 @@ class SubscriptionService:
                         else:
                             subscriber.pop(field, None)
                         changed = True
-            pending_items = self.pending_tweet_items(author_info)
-            remaining_items = [
-                item for item in pending_items
-                if str(item["tweet_id"]) not in committed_ids and not (
-                    cursor_value is not None and int(item["tweet_id"]) <= cursor_value
-                )
-            ]
-            if remaining_items != pending_items:
-                if remaining_items:
-                    author_info["pending_tweet_items"] = remaining_items
-                else:
-                    author_info.pop("pending_tweet_items", None)
-                changed = True
+            changed |= self._merge_pending_items(
+                author_info, username, pending_tweet_items or [], committed_ids,
+            )
             if changed or history_changed:
                 await self.save_all(subs)
             return True

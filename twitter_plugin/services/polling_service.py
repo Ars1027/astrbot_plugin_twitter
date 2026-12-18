@@ -96,6 +96,7 @@ class PollingService:
         username: str,
         tweet_id: str,
         recent_deliveries: tuple[RecentDelivery, ...] = (),
+        remaining: list[dict] | None = None,
     ) -> None:
         """普通模式立即落盘，集体转发模式延迟到实际发送后。"""
         if getattr(self.delivery, "collective_enabled", False):
@@ -106,7 +107,8 @@ class PollingService:
             username,
             [tweet_id],
             tweet_id,
-            **({"recent_deliveries": recent_deliveries} if recent_deliveries else {}),
+            recent_deliveries=recent_deliveries,
+            pending_tweet_items=remaining,
         )
         logger.debug(anchor("cursor.commit.result", author=username, tweet=tweet_id, accepted=bool(accepted)))
 
@@ -173,9 +175,10 @@ class PollingService:
                     username,
                     pending_tweet_ids.get(username, []),
                     tweet_id,
-                    **({"recent_deliveries": tuple(
+                    pending_tweet_items=pending_tweet_items.get(username),
+                    recent_deliveries=tuple(
                         item for item in recent_deliveries if item.username == username
-                    )} if recent_deliveries else {}),
+                    ),
                 )
                 logger.debug(anchor("cursor.collective.result", author=username, tweet=tweet_id, accepted=bool(accepted)))
                 uncommitted_authors.discard(username)
@@ -460,9 +463,13 @@ class PollingService:
                     )
                     break
 
+                if delivery_result.counts_toward_limit:
+                    pushed_count += 1
                 try:
+                    # 达到上限时和游标一起落盘，避免重载后漏掉已滑出首页的尾部。
                     await self._record_processed_cursor(
                         username, tweet_id, delivery_result.recent_deliveries,
+                        remaining=new_tweet_items[item_index + 1:] if pushed_count >= max_tweets else None,
                     )
                 except (Exception, asyncio.CancelledError):
                     await self._save_partial_deliveries(
@@ -473,8 +480,6 @@ class PollingService:
                     raise
                 processed_tweet_ids.add(tweet_id)
                 handled_count += 1
-                if delivery_result.counts_toward_limit:
-                    pushed_count += 1
 
             return not detail_failed
         except asyncio.CancelledError:
