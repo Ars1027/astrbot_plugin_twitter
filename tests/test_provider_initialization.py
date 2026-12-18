@@ -9,7 +9,7 @@ import types
 import httpx
 import pytest
 
-from support.fakes import Plain, Image, Video, Node, Nodes, MessageChain, FakeTwitterAPI, _delivery_contract
+from support.fakes import Plain, Image, Video, Node, Nodes, MessageChain, FakeTwitterAPI
 from support.plugin_loader import ROOT
 
 
@@ -123,12 +123,21 @@ async def _wait_forever():
     await asyncio.Event().wait()
 
 
+def texts(chain):
+    for part in chain:
+        if isinstance(part, Nodes):
+            for node in part.nodes:
+                yield from texts(node.content)
+        elif isinstance(part, Plain):
+            yield part.text
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "use_node,collective", [(False, False), (True, False), (True, True)]
 )
 async def test_false_send_retains_cursor_and_recovers(
-    provider_plugin_module, use_node, collective
+    review_retry_plugin_factory, use_node, collective
 ):
     store = {
         "twitter_subs": {
@@ -142,14 +151,6 @@ async def test_false_send_retains_cursor_and_recovers(
     recovered = False
     calls = []
 
-    def texts(chain):
-        for part in chain:
-            if isinstance(part, Nodes):
-                for node in part.nodes:
-                    yield from texts(node.content)
-            elif isinstance(part, Plain):
-                yield part.text
-
     async def send_message(umo, message):
         ids = [
             tweet_id for tweet_id in ("101", "102", "103")
@@ -157,12 +158,6 @@ async def test_false_send_retains_cursor_and_recovers(
         ]
         calls.append((umo, ids))
         return recovered or umo == "good" or ids == ["101"]
-
-    async def get_kv(key, default):
-        return copy.deepcopy(store.get(key, default))
-
-    async def put_kv(key, value):
-        store[key] = copy.deepcopy(value)
 
     async def timeline(_username, since_id):
         return [
@@ -173,23 +168,9 @@ async def test_false_send_retains_cursor_and_recovers(
             for i in range(101, 104) if i > int(since_id)
         ]
 
-    async def get_tweet(username, tweet_id):
-        return {
-            "status": True, "tweet_id": tweet_id, "username": username, "text": "body"
-        }
-
-    plugin = provider_plugin_module.TwitterPlugin(
-        types.SimpleNamespace(send_message=send_message),
-        {
-            "twitter_use_node": use_node,
-            "twitter_collective_forward": collective,
-            "twitter_deduplicate_retweets": True,
-        },
-    )
-    plugin.get_kv_data = get_kv
-    plugin.put_kv_data = put_kv
+    transport = "collective" if collective else "node" if use_node else "plain"
+    plugin = review_retry_plugin_factory(store, send_message, transport=transport, dedup=True)
     plugin.twitter_api.get_user_timeline_items = timeline
-    plugin.twitter_api.get_tweet = get_tweet
     polling = plugin.polling_service
     await polling.check_user("tester", copy.deepcopy(store["twitter_subs"]["tester"]))
     if collective:
@@ -233,7 +214,7 @@ async def test_false_send_retains_cursor_and_recovers(
 @pytest.mark.parametrize("data_provider", ["nitter", "fxtwitter"])
 @pytest.mark.parametrize("history_available", [True, False])
 async def test_partial_delivery_retries_only_failed_sessions_after_reload(
-    provider_plugin_module, monkeypatch, transport, fail_all, data_provider, history_available
+    provider_plugin_module, review_retry_plugin_factory, monkeypatch, transport, fail_all, data_provider, history_available
 ):
     # Legacy subscriptions have neither delivery history nor retry receipts.
     store = {"twitter_subs": {"tester": {
@@ -246,14 +227,6 @@ async def test_partial_delivery_retries_only_failed_sessions_after_reload(
     delivered = {"good": [], "bad": []}
     attempted = {"good": 0, "bad": 0}
 
-    def texts(chain):
-        for part in chain:
-            if isinstance(part, Nodes):
-                for node in part.nodes:
-                    yield from texts(node.content)
-            elif isinstance(part, Plain):
-                yield part.text
-
     async def send_message(umo, message):
         attempted[umo] += 1
         content = "\n".join(texts(message.chain))
@@ -262,12 +235,6 @@ async def test_partial_delivery_retries_only_failed_sessions_after_reload(
             return False
         delivered[umo].extend(ids)
         return True
-
-    async def get_kv(key, default):
-        return store.get(key, default)
-
-    async def put_kv(key, value):
-        store[key] = copy.deepcopy(value)
 
     async def timeline(_username, since_id):
         return [{"tweet_id": tweet_id, "username": "tester"}
@@ -285,16 +252,7 @@ async def test_partial_delivery_retries_only_failed_sessions_after_reload(
         )
 
     def reload_plugin(provider):
-        plugin = provider_plugin_module.TwitterPlugin(
-            types.SimpleNamespace(send_message=send_message), {
-                "twitter_data_provider": provider,
-                "twitter_use_node": transport != "plain",
-                "twitter_collective_forward": transport == "collective",
-                "twitter_poll_max_tweets_per_user": 7,
-                "twitter_deduplicate_retweets": False,
-            },
-        )
-        plugin.get_kv_data, plugin.put_kv_data = get_kv, put_kv
+        plugin = review_retry_plugin_factory(store, send_message, transport=transport, provider=provider, max_tweets=7)
         plugin.twitter_api.get_user_timeline_items = timeline
         plugin.twitter_api.get_tweet = get_tweet
         return plugin
@@ -336,15 +294,12 @@ async def test_partial_delivery_retries_only_failed_sessions_after_reload(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", ["plain", "node", "collective"])
-async def test_delivery_receipts_restore_retweet_dedup_after_write_failure(provider_plugin_module, transport):
+async def test_delivery_receipts_restore_retweet_dedup_after_write_failure(review_retry_plugin_factory, transport):
     store = {"twitter_subs": {"tester": {
         "since_id": "100", "subscribers": {"group": {"status": True}},
     }}, "twitter_retweet_dedup_seen": {}}
     sent = []
     fail_seen_write = True
-
-    async def get_kv(key, default):
-        return store.get(key, default)
 
     async def put_kv(key, value):
         nonlocal fail_seen_write
@@ -357,26 +312,8 @@ async def test_delivery_receipts_restore_retweet_dedup_after_write_failure(provi
         sent.append(umo)
         return True
 
-    async def timeline(_username, since_id):
-        return [{"tweet_id": "101", "username": "original", "is_retweet": True,
-                 "retweeter_username": "tester"}] if since_id == "100" else []
-
-    async def get_tweet(_username, tweet_id):
-        return {"status": True, "tweet_id": tweet_id, "text": "body"}
-
-    def reload_plugin():
-        plugin = provider_plugin_module.TwitterPlugin(types.SimpleNamespace(send_message=send_message), {
-            "twitter_use_node": transport != "plain",
-            "twitter_collective_forward": transport == "collective",
-            "twitter_deduplicate_retweets": True,
-        })
-        plugin.get_kv_data, plugin.put_kv_data = get_kv, put_kv
-        plugin.twitter_api.get_user_timeline_items = timeline
-        plugin.twitter_api.get_tweet = get_tweet
-        return plugin
-
     for attempt in range(2):
-        plugin = reload_plugin()
+        plugin = review_retry_plugin_factory(store, send_message, transport=transport, dedup=True, put_kv=put_kv)
         await plugin.polling_service.check_user("tester", copy.deepcopy(store["twitter_subs"]["tester"]))
         await plugin.polling_service.flush_pending_collective()
         assert sent == ["group"]
@@ -427,47 +364,14 @@ def test_fxtwitter_readiness_stays_in_sync_with_api(provider_plugin_module):
 
 
 @pytest.mark.asyncio
-async def test_fxtwitter_initialization_failure_keeps_recovery_task(
-    provider_plugin_module,
-    monkeypatch,
-):
+@pytest.mark.parametrize("raises", [False, True])
+async def test_fxtwitter_initialization_failure_keeps_recovery_task(provider_plugin_module, monkeypatch, raises):
     async def unavailable(self):
         self.fx_checks += 1
         self.provider_ready = False
+        if raises:
+            raise RuntimeError("proxy unavailable")
         return False
-
-    monkeypatch.setattr(
-        FakeTwitterAPI,
-        "check_fxtwitter_available",
-        unavailable,
-    )
-    plugin = provider_plugin_module.TwitterPlugin(
-        object(),
-        {"basic": {"twitter_data_provider": "fxtwitter"}},
-    )
-    plugin._poll_tweets = _wait_forever
-
-    await plugin.initialize()
-
-    fake = FakeTwitterAPI.instances[-1]
-    assert fake.fx_checks == 1
-    assert plugin._provider_ready is False
-    assert plugin._running is True
-    assert plugin._poll_task is not None
-
-    await plugin.terminate()
-    assert fake.closed is True
-
-
-@pytest.mark.asyncio
-async def test_fxtwitter_health_exception_keeps_recovery_task(
-    provider_plugin_module,
-    monkeypatch,
-):
-    async def unavailable(self):
-        self.fx_checks += 1
-        self.provider_ready = False
-        raise RuntimeError("proxy unavailable")
 
     monkeypatch.setattr(
         FakeTwitterAPI,
@@ -675,124 +579,24 @@ def test_schema_exposes_link_modes_and_provider_selector():
 
 
 @pytest.mark.asyncio
-async def test_detail_failure_only_advances_cursor_to_last_success(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-
-    class API:
-        async def get_user_timeline_items(self, _username, _since_id):
-            return [
-                {"tweet_id": "101", "username": "tester", "is_retweet": False},
-                {"tweet_id": "102", "username": "tester", "is_retweet": False},
-            ]
-
-        async def get_tweet(self, _username, tweet_id):
-            if tweet_id == "101":
-                return {
-                    "status": True,
-                    "tweet_id": "101",
-                    "username": "tester",
-                    "text": "ok",
-                }
-            return {"status": False, "tweet_id": "102", "username": "tester"}
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        saved = copy.deepcopy(data)
-        store.clear()
-        store.update(saved)
-
-    class Delivery:
-        async def push_to_subscribers(self, *_args, **_kwargs):
-            delivery_module = sys.modules[
-                f"{provider_plugin_module.__package__}.twitter_plugin.services.tweet_delivery_service"
-            ]
-            return delivery_module.DeliveryResult(
-                delivery_module.DeliveryState.DELIVERED
-            )
-
-    api = API()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv,
-        put_kv,
-        api,
-        lambda: True,
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="fxtwitter",
-            custom_nitter_url="",
-            website_list=(),
-        ),
-    )
-
-    result = await polling.check_user("tester", store["tester"])
-
-    assert result is False
-    assert store["tester"]["since_id"] == "101"
+async def test_detail_failure_only_advances_cursor_to_last_success(poll_case):
+    case = poll_case("101", "102", missing={"102"})
+    assert not await case.check()
+    assert case.attempts == ["101"]
+    assert case.store["twitter_subs"]["tester"]["since_id"] == "101"
 
 
 @pytest.mark.asyncio
-async def test_timeline_failure_does_not_advance_polling_cursor(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-    save_calls = 0
+async def test_timeline_failure_does_not_advance_polling_cursor(provider_plugin_module, poll_case):
+    case = poll_case()
 
-    class API:
-        async def get_user_timeline_items(self, _username, _since_id):
-            raise provider_plugin_module.FxTwitterTimelineError("第二页请求失败")
+    async def unavailable(*_args):
+        raise provider_plugin_module.FxTwitterTimelineError("第二页请求失败")
 
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, _data):
-        nonlocal save_calls
-        save_calls += 1
-
-    class Delivery:
-        async def push_to_subscribers(self, *_args, **_kwargs):
-            return None
-
-    api = API()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv,
-        put_kv,
-        api,
-        lambda: True,
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="fxtwitter",
-            custom_nitter_url="",
-            website_list=(),
-        ),
-    )
-
-    result = await polling.check_user("tester", store["tester"])
-
-    assert result is False
-    assert store["tester"]["since_id"] == "100"
-    assert save_calls == 0
+    case.plugin.twitter_api.get_user_timeline_items = unavailable
+    assert not await case.check()
+    assert case.writes == case.attempts == []
+    assert case.store["twitter_subs"]["tester"]["since_id"] == "100"
 
 
 @pytest.mark.asyncio
@@ -1163,52 +967,11 @@ def test_retweet_dedup_cache_is_bounded(provider_plugin_module):
 
 
 @pytest.mark.asyncio
-async def test_polling_skips_disabled_retweets_and_advances_cursor(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    class API:
-        async def get_user_timeline_items(self, _username, _since_id):
-            return [
-                {
-                    "tweet_id": "101",
-                    "username": "tester",
-                    "is_retweet": True,
-                }
-            ]
-
-        async def get_tweet(self, *_args):
-            raise AssertionError("关闭转帖后不应请求转帖详情")
-
-    sent = []
-
-    async def send_message(umo, _message):
-        sent.append(umo)
-        return True
-
-    # 使用真实发送服务验证“不发送”，允许它先完成已有回执的恢复。
-    plugin = provider_plugin_module.TwitterPlugin(types.SimpleNamespace(send_message=send_message), {
-        "twitter_include_retweets": False,
-    })
-    plugin.get_kv_data, plugin.put_kv_data = get_kv, put_kv
-    api = API()
-    plugin.twitter_api.get_user_timeline_items = api.get_user_timeline_items
-    plugin.twitter_api.get_tweet = api.get_tweet
-    assert await plugin.polling_service.check_user("tester", store["tester"]) is True
-    assert store["tester"]["since_id"] == "101"
-    assert sent == []
+async def test_polling_skips_disabled_retweets_and_advances_cursor(poll_case):
+    case = poll_case("101", provider="nitter", skipped={"101"})
+    assert await case.check()
+    assert case.details == case.attempts == []
+    assert case.writes == ["101"]
 
 
 @pytest.mark.asyncio
@@ -1384,439 +1147,126 @@ async def test_link_recognition_command_mode_and_off_mode(provider_plugin_module
     assert handled == [("123", True)]
 
 
-@pytest.mark.asyncio
-async def test_polling_limits_each_author_and_continues_next_round(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-    saved_cursors = []
-    delivery_contract = _delivery_contract(provider_plugin_module)
+@pytest.fixture
+def poll_case(review_retry_plugin_factory):
+    """用真实订阅和发送服务，只替换 KV、时间线与平台返回值。"""
+    def make(*ids, transport="plain", provider="fxtwitter", failed=(), skipped=(), missing=()):
+        store = {"twitter_subs": {"tester": {
+            "since_id": "100", "subscribers": {"session": {"status": True}},
+        }}}
+        writes, details, attempts = [], [], []
 
-    class API:
-        async def get_user_timeline_items(self, _username, since_id):
-            return [
-                {
-                    "tweet_id": str(tweet_id),
-                    "username": "tester",
-                    "is_retweet": False,
-                }
-                for tweet_id in range(int(since_id) + 1, 108)
-            ]
+        async def save(key, value):
+            store[key] = copy.deepcopy(value)
+            if key == "twitter_subs":
+                writes.append(value["tester"]["since_id"])
 
-        async def get_tweet(self, _username, tweet_id):
-            return {
-                "status": True,
-                "tweet_id": tweet_id,
-                "username": "tester",
-                "text": tweet_id,
-            }
+        async def timeline(username, since_id):
+            return [{"tweet_id": i, "username": username, "is_retweet": i in skipped}
+                    for i in ids if int(i) > int(since_id)]
 
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
+        async def detail(username, tweet_id):
+            details.append(tweet_id)
+            return {"status": tweet_id not in missing, "tweet_id": tweet_id,
+                    "username": username, "text": tweet_id}
 
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-        saved_cursors.append(store["tester"]["since_id"])
+        async def send(_umo, message):
+            content = "\n".join(texts(message.chain))
+            batch = [i for i in ids if f"status/{i}" in content]
+            attempts.extend(batch)
+            return not any(i in failed for i in batch)
 
-    class Delivery:
-        collective_enabled = False
+        plugin = review_retry_plugin_factory(
+            store, send, transport=transport, provider=provider, put_kv=save, include_retweets=not skipped,
+        )
+        plugin.twitter_api.get_user_timeline_items = timeline
+        plugin.twitter_api.get_tweet = detail
 
-        async def push_to_subscribers(self, *_args, **_kwargs):
-            return delivery_contract.DeliveryResult(
-                delivery_contract.DeliveryState.DELIVERED
-            )
+        async def check():
+            return await plugin.polling_service.check_user("tester", copy.deepcopy(store["twitter_subs"]["tester"]))
 
-    api = API()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv, put_kv, api, lambda: True
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="fxtwitter",
-            custom_nitter_url="",
-            website_list=(),
-            max_tweets_per_user=5,
-        ),
-    )
-
-    assert await polling.check_user("tester", copy.deepcopy(store["tester"]))
-    assert store["tester"]["since_id"] == "105"
-    assert saved_cursors == ["101", "102", "103", "104", "105"]
-
-    assert await polling.check_user("tester", copy.deepcopy(store["tester"]))
-    assert store["tester"]["since_id"] == "107"
-    assert saved_cursors[-2:] == ["106", "107"]
+        return types.SimpleNamespace(
+            check=check, plugin=plugin, writes=writes, details=details, attempts=attempts,
+            store=store,
+        )
+    return make
 
 
 @pytest.mark.asyncio
-async def test_skipped_deliveries_do_not_consume_poll_limit(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-    delivery_contract = _delivery_contract(provider_plugin_module)
-    states = [
-        delivery_contract.DeliveryState.SKIPPED,
-        delivery_contract.DeliveryState.SKIPPED,
-        *([delivery_contract.DeliveryState.DELIVERED] * 5),
-    ]
-
-    class API:
-        async def get_user_timeline_items(self, _username, _since_id):
-            return [
-                {
-                    "tweet_id": str(tweet_id),
-                    "username": "tester",
-                    "is_retweet": False,
-                }
-                for tweet_id in range(101, 108)
-            ]
-
-        async def get_tweet(self, _username, tweet_id):
-            return {
-                "status": True,
-                "tweet_id": tweet_id,
-                "username": "tester",
-            }
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    class Delivery:
-        collective_enabled = False
-
-        async def push_to_subscribers(self, *_args, **_kwargs):
-            return delivery_contract.DeliveryResult(states.pop(0))
-
-    api = API()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv, put_kv, api, lambda: True
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="nitter",
-            custom_nitter_url="https://nitter.example",
-            website_list=(),
-            max_tweets_per_user=5,
-        ),
-    )
-
-    assert await polling.check_user("tester", store["tester"])
-    assert store["tester"]["since_id"] == "107"
-    assert states == []
+async def test_polling_limits_each_author_and_continues_next_round(poll_case):
+    ids = [str(i) for i in range(101, 108)]
+    case = poll_case(*ids)
+    assert await case.check()
+    assert case.writes == case.attempts == ids[:5]
+    assert await case.check()
+    assert case.writes == case.attempts == ids
 
 
 @pytest.mark.asyncio
-async def test_delivery_failure_stops_without_skipping_cursor(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-    delivery_contract = _delivery_contract(provider_plugin_module)
-    attempted = []
+async def test_skipped_deliveries_do_not_consume_poll_limit(poll_case):
+    ids = [str(i) for i in range(101, 108)]
+    case = poll_case(*ids, provider="nitter", skipped=ids[:2])
+    assert await case.check()
+    assert case.writes == ids
+    assert case.details == case.attempts == ids[2:]
 
-    class API:
-        async def get_user_timeline_items(self, _username, _since_id):
-            return [
-                {
-                    "tweet_id": str(tweet_id),
-                    "username": "tester",
-                    "is_retweet": False,
-                }
-                for tweet_id in range(101, 104)
-            ]
 
-        async def get_tweet(self, _username, tweet_id):
-            return {
-                "status": True,
-                "tweet_id": tweet_id,
-                "username": "tester",
-            }
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    class Delivery:
-        collective_enabled = False
-
-        async def push_to_subscribers(self, _username, tweet_info, cycle=None, **_kwargs):
-            attempted.append(tweet_info["tweet_id"])
-            state = (
-                delivery_contract.DeliveryState.FAILED
-                if tweet_info["tweet_id"] == "102"
-                else delivery_contract.DeliveryState.DELIVERED
-            )
-            return delivery_contract.DeliveryResult(state)
-
-    api = API()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv, put_kv, api, lambda: True
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="fxtwitter",
-            custom_nitter_url="",
-            website_list=(),
-        ),
-    )
-
-    assert await polling.check_user("tester", store["tester"])
-    assert attempted == ["101", "102"]
-    assert store["tester"]["since_id"] == "101"
+@pytest.mark.asyncio
+async def test_delivery_failure_stops_without_skipping_cursor(poll_case):
+    case = poll_case("101", "102", "103", failed={"102"})
+    assert await case.check()
+    assert case.details == ["101", "102"]
+    assert case.attempts[0] == "101" and set(case.attempts[1:]) == {"102"}
+    assert case.store["twitter_subs"]["tester"]["since_id"] == "101"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("flush_succeeds", [True, False])
-async def test_collective_cursor_waits_for_flush(
-    provider_plugin_module,
-    flush_succeeds,
-):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-    delivery_contract = _delivery_contract(provider_plugin_module)
-
-    class API:
-        async def get_user_timeline_items(self, _username, _since_id):
-            return [
-                {
-                    "tweet_id": "101",
-                    "username": "tester",
-                    "is_retweet": False,
-                }
-            ]
-
-        async def get_tweet(self, _username, tweet_id):
-            return {
-                "status": True,
-                "tweet_id": tweet_id,
-                "username": "tester",
-            }
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    class Delivery:
-        collective_enabled = True
-        has_collected = True
-
-        async def push_to_subscribers(self, *_args, **_kwargs):
-            return delivery_contract.DeliveryResult(
-                delivery_contract.DeliveryState.QUEUED
-            )
-
-        async def flush_collected(self, **_kwargs):
-            successful = frozenset({"tester"}) if flush_succeeds else frozenset()
-            failed = frozenset() if flush_succeeds else frozenset({"tester"})
-            return delivery_contract.CollectiveFlushResult(successful, failed)
-
-        def clear_collected(self):
-            self.has_collected = False
-
-    api = API()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv, put_kv, api, lambda: True
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="fxtwitter",
-            custom_nitter_url="",
-            website_list=(),
-        ),
-    )
-
-    assert await polling.check_user("tester", store["tester"])
-    assert store["tester"]["since_id"] == "100"
-    assert polling.has_pending_collective is True
-
+async def test_collective_cursor_waits_for_flush(poll_case, flush_succeeds):
+    case = poll_case("101", transport="collective", failed=() if flush_succeeds else {"101"})
+    polling = case.plugin.polling_service
+    assert await case.check()
+    assert case.writes == case.attempts == []
+    assert polling.has_pending_collective
     await polling.flush_pending_collective()
-    expected_cursor = "101" if flush_succeeds else "100"
-    expected_processed = ["101"] if flush_succeeds else []
-    assert store["tester"]["since_id"] == expected_cursor
-    assert store["tester"].get("processed_tweet_ids", []) == expected_processed
-    assert polling.has_pending_collective is False
+    author = case.store["twitter_subs"]["tester"]
+    assert set(case.attempts) == {"101"}
+    assert author["since_id"] == ("101" if flush_succeeds else "100")
+    assert author.get("processed_tweet_ids", []) == (["101"] if flush_succeeds else [])
+    assert not polling.has_pending_collective
 
 
 @pytest.mark.asyncio
-async def test_cursor_updates_are_monotonic(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {},
-        }
-    }
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv, put_kv, object(), lambda: True
-    )
-
+async def test_cursor_updates_are_monotonic(poll_case):
+    case = poll_case()
+    subscriptions = case.plugin.subscription_service
     assert await subscriptions.update_cursor("tester", "102")
     assert await subscriptions.update_cursor("tester", "101")
-    assert store["tester"]["since_id"] == "102"
+    assert case.store["twitter_subs"]["tester"]["since_id"] == "102"
 
 
 @pytest.mark.asyncio
-async def test_provider_switch_skips_already_processed_tweet_ids(provider_plugin_module):
-    """切换数据源后即使游标偏旧，也不应再次发送已处理的推文。"""
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "processed_tweet_ids": ["101", "102"],
-            "subscribers": {"session": {"status": True}},
-        }
-    }
-    delivery_contract = _delivery_contract(provider_plugin_module)
-    detail_calls = []
-    delivered = []
-
-    class FxTwitterAPI:
-        async def get_user_timeline_items(self, _username, _since_id):
-            return [
-                {
-                    "tweet_id": tweet_id,
-                    "username": "tester",
-                    "is_retweet": False,
-                }
-                for tweet_id in ("101", "102", "103")
-            ]
-
-        async def get_tweet(self, _username, tweet_id):
-            detail_calls.append(tweet_id)
-            return {
-                "status": True,
-                "tweet_id": tweet_id,
-                "username": "tester",
-            }
-
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    class Delivery:
-        collective_enabled = False
-
-        async def push_to_subscribers(self, _username, tweet_info, cycle=None, **_kwargs):
-            delivered.append(tweet_info["tweet_id"])
-            return delivery_contract.DeliveryResult(
-                delivery_contract.DeliveryState.DELIVERED
-            )
-
-    api = FxTwitterAPI()
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv,
-        put_kv,
-        api,
-        lambda: True,
-    )
-    polling = provider_plugin_module.PollingService(
-        api,
-        subscriptions,
-        Delivery(),
-        provider_plugin_module.PollingSettings(
-            include_retweets=True,
-            data_provider="fxtwitter",
-            custom_nitter_url="",
-            website_list=(),
-        ),
-    )
-
-    assert await polling.check_user("tester", copy.deepcopy(store["tester"]))
-    assert detail_calls == ["103"]
-    assert delivered == ["103"]
-    assert store["tester"]["since_id"] == "103"
-    assert store["tester"]["processed_tweet_ids"] == ["101", "102", "103"]
+async def test_provider_switch_skips_already_processed_tweet_ids(poll_case):
+    case = poll_case("101", "102", "103")
+    case.store["twitter_subs"]["tester"]["processed_tweet_ids"] = ["101", "102"]
+    assert await case.check()
+    assert case.details == case.attempts == ["103"]
+    author = case.store["twitter_subs"]["tester"]
+    assert author["since_id"] == "103"
+    assert author["processed_tweet_ids"] == ["101", "102", "103"]
 
 
 @pytest.mark.asyncio
-async def test_processed_tweet_history_is_bounded_and_legacy_safe(provider_plugin_module):
-    store = {
-        "tester": {
-            "screen_name": "Tester",
-            "since_id": "100",
-            "subscribers": {},
-        }
-    }
+async def test_processed_tweet_history_is_bounded_and_legacy_safe(poll_case):
+    case = poll_case()
+    subscriptions = case.plugin.subscription_service
+    assert subscriptions.processed_tweet_ids(case.store["twitter_subs"]["tester"]) == {"100"}
+    ids = [str(i) for i in range(1, 506)]
+    assert await subscriptions.commit_processed_tweets("tester", ids, "505")
+    author = case.store["twitter_subs"]["tester"]
+    assert author["since_id"] == "505"
+    assert author["processed_tweet_ids"] == ids[-500:]
 
-    async def get_kv(_key, _default):
-        return copy.deepcopy(store)
-
-    async def put_kv(_key, data):
-        store.clear()
-        store.update(copy.deepcopy(data))
-
-    subscriptions = provider_plugin_module.SubscriptionService(
-        get_kv,
-        put_kv,
-        object(),
-        lambda: True,
-    )
-
-    assert subscriptions.processed_tweet_ids(store["tester"]) == {"100"}
-    tweet_ids = [str(tweet_id) for tweet_id in range(1, 506)]
-    assert await subscriptions.commit_processed_tweets(
-        "tester",
-        tweet_ids,
-        "505",
-    )
-    assert store["tester"]["since_id"] == "505"
-    assert len(store["tester"]["processed_tweet_ids"]) == 500
-    assert store["tester"]["processed_tweet_ids"][0] == "6"
-    assert store["tester"]["processed_tweet_ids"][-1] == "505"
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("use_node,collective", [(False, False), (True, False), (True, True)])
@@ -1960,14 +1410,6 @@ async def test_failed_window_survives_sliding_timeline_and_provider_failure(
     detail_unavailable = False
     delivered = {"good": [], "bad": []}
     original_author = "original" if is_retweet else "tester"
-
-    def texts(chain):
-        for part in chain:
-            if isinstance(part, Nodes):
-                for node in part.nodes:
-                    yield from texts(node.content)
-            elif isinstance(part, Plain):
-                yield part.text
 
     async def send_message(umo, message):
         if umo == "bad" and not recovered:

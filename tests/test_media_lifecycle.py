@@ -358,46 +358,27 @@ async def test_screenshot_uses_prepared_copy_but_sends_original_media(
 
 
 @pytest.mark.asyncio
-async def test_pre_downloaded_image_uses_from_bytes(media_plugin_module):
-    image_bytes = b"downloaded-image"
+@pytest.mark.parametrize("available", [True, False])
+async def test_image_download_or_remote_fallback(media_plugin_module, available):
+    url = "https://example.com/image.jpg"
+    requests = []
 
-    class TwitterAPI:
-        async def download_media(self, url):
-            assert url == "https://example.com/image.jpg"
-            return image_bytes
-
-    service = media_plugin_module.TweetMessageService(
-        object(),
-        TwitterAPI(),
-        None,
-        _message_settings(media_plugin_module),
-    )
-    component = await service.build_image_component(
-        "https://example.com/image.jpg"
-    )
-
-    assert isinstance(component, Image)
-    assert component.data == image_bytes
-
-
-@pytest.mark.asyncio
-async def test_pre_download_failure_falls_back_to_remote_url(media_plugin_module):
-    class TwitterAPI:
-        async def download_media(self, _url):
+    async def download(requested_url):
+        requests.append(requested_url)
+        if not available:
             raise RuntimeError("proxy unavailable")
+        return b"downloaded-image"
 
     service = media_plugin_module.TweetMessageService(
-        object(),
-        TwitterAPI(),
-        None,
-        _message_settings(media_plugin_module),
+        object(), types.SimpleNamespace(download_media=download), None, _message_settings(media_plugin_module),
     )
-    image_url = "https://example.com/image.jpg"
-
-    component = await service.build_image_component(image_url)
-
+    component = await service.build_image_component(url)
+    assert requests == [url]
     assert isinstance(component, Image)
-    assert component.file == image_url
+    if available:
+        assert component.data == b"downloaded-image"
+    else:
+        assert component.file == url
 
 
 @pytest.mark.asyncio
@@ -468,56 +449,42 @@ async def test_primary_and_video_fallback_results_are_reported(media_plugin_modu
     assert context.sent[1][0].text.startswith("视频: ")
 
 
+@pytest.fixture
+def make_delivery(media_plugin_module):
+    """真实的订阅、消息和发送服务，记录平台调用与 KV 写入。"""
+    def make(*sessions, collective=False, dedup=False, failed=()):
+        sent, writes = [], []
+        subscribers = {umo: {"status": True, "r18": True} for umo in sessions}
+
+        async def get(key, default):
+            if key == "twitter_subs":
+                return {"tester": {"screen_name": "Tester", "subscribers": subscribers}}
+            return default
+
+        async def put(key, value):
+            writes.append((key, value))
+
+        async def send(umo, message):
+            sent.append(message.chain)
+            if umo in failed:
+                raise RuntimeError("adapter unavailable")
+
+        module = media_plugin_module
+        context = types.SimpleNamespace(send_message=send)
+        subscriptions = module.SubscriptionService(get, put, object(), lambda: True)
+        messages = module.TweetMessageService(
+            context, object(), None, _message_settings(module, text_render_mode="text", pre_download_media=False),
+        )
+        delivery = module.TweetDeliveryService(context, subscriptions, messages, _delivery_settings(
+            module, use_node=collective, collective_forward=collective, deduplicate_retweets=dedup,
+        ))
+        return delivery, sent, writes
+    return make
+
+
 @pytest.mark.asyncio
-async def test_partial_subscriber_failure_is_reported(media_plugin_module):
-    subscriptions_data = {
-        "tester": {
-            "screen_name": "Tester",
-            "subscribers": {
-                "good": {"status": True, "r18": True, "media": False},
-                "bad": {"status": True, "r18": True, "media": False},
-            },
-        }
-    }
-
-    class Subscriptions:
-        async def get_all(self):
-            return subscriptions_data
-
-        async def get_retweet_seen(self):
-            return {}
-
-        async def save_retweet_seen(self, _data):
-            return None
-
-    class Messages:
-        @staticmethod
-        def build_nickname(username, screen_name):
-            return f"@{username} ({screen_name})"
-
-        build_author_display = build_nickname
-
-        @staticmethod
-        def tweet_has_media(_tweet_info):
-            return False
-
-        async def maybe_translate(self, _tweet_info, _umo, cycle=None):
-            return None, None
-
-        async def build_message_chain(self, *_args, **_kwargs):
-            return [Plain("tweet")]
-
-    class Context:
-        async def send_message(self, umo, _message_chain):
-            if umo == "bad":
-                raise RuntimeError("send failed")
-
-    delivery = media_plugin_module.TweetDeliveryService(
-        Context(),
-        Subscriptions(),
-        Messages(),
-        _delivery_settings(media_plugin_module),
-    )
+async def test_partial_subscriber_failure_is_reported(media_plugin_module, make_delivery):
+    delivery, sent, _ = make_delivery("good", "bad", failed={"bad"})
     result = await delivery.push_to_subscribers(
         "tester",
         {
@@ -530,6 +497,7 @@ async def test_partial_subscriber_failure_is_reported(media_plugin_module):
 
     contract = _delivery_contract(media_plugin_module)
     assert result.state is contract.DeliveryState.FAILED
+    assert sent and [item.umo for item in result.delivered_tweets] == ["good"]
 
 
 @pytest.mark.asyncio
@@ -687,70 +655,8 @@ def test_prepared_delivery_is_shared_by_plain_and_node_modes(media_plugin_module
 
 
 @pytest.mark.asyncio
-async def test_collective_delivery_flushes_and_clears_cache(media_plugin_module):
-    subscriptions_data = {
-        "tester": {
-            "screen_name": "Tester",
-            "subscribers": {
-                "session": {"status": True, "r18": True, "media": False}
-            },
-        }
-    }
-
-    class Subscriptions:
-        async def get_all(self):
-            return subscriptions_data
-
-        async def get_retweet_seen(self):
-            return {}
-
-        async def save_retweet_seen(self, _data):
-            return None
-
-    message_service = media_plugin_module.TweetMessageService(
-        object(), object(), None, _message_settings(
-            media_plugin_module, text_render_mode="text", pre_download_media=False,
-        ),
-    )
-
-    class Messages:
-        @staticmethod
-        def build_nickname(username, screen_name):
-            return f"@{username} ({screen_name})"
-
-        @staticmethod
-        def build_author_display(username, screen_name):
-            return f"@{username} ({screen_name})"
-
-        @staticmethod
-        def tweet_has_media(_tweet_info):
-            return False
-
-        async def maybe_translate(self, _tweet_info, _umo, cycle=None):
-            return None, None
-
-        async def build_message_chain(self, *args, **kwargs):
-            return await message_service.build_message_chain(*args, **kwargs)
-
-    class Context:
-        def __init__(self):
-            self.sent = []
-
-        async def send_message(self, _umo, message_chain):
-            self.sent.append(message_chain.chain)
-
-    context = Context()
-    delivery = media_plugin_module.TweetDeliveryService(
-        context,
-        Subscriptions(),
-        Messages(),
-        _delivery_settings(
-            media_plugin_module,
-            use_node=True,
-            collective_forward=True,
-        ),
-    )
-
+async def test_collective_delivery_flushes_and_clears_cache(media_plugin_module, make_delivery):
+    delivery, sent, _ = make_delivery("session", collective=True)
     for tweet_id in ("1", "2"):
         queued = await delivery.push_to_subscribers(
             "tester",
@@ -766,14 +672,14 @@ async def test_collective_delivery_flushes_and_clears_cache(media_plugin_module)
     contract = _delivery_contract(media_plugin_module)
     assert queued.state is contract.DeliveryState.QUEUED
     assert delivery.has_collected is True
-    assert context.sent == []
+    assert sent == []
 
     flushed = await delivery.flush_collected()
 
     assert delivery.has_collected is False
-    assert len(context.sent) == 1
-    assert isinstance(context.sent[0][0], Nodes)
-    nodes = context.sent[0][0].nodes
+    assert len(sent) == 1
+    assert isinstance(sent[0][0], Nodes)
+    nodes = sent[0][0].nodes
     assert len(nodes) == 2
     for tweet_id, node in zip(("1", "2"), nodes):
         assert [type(component) for component in node.content] == [Plain, Image]
@@ -784,71 +690,8 @@ async def test_collective_delivery_flushes_and_clears_cache(media_plugin_module)
 
 
 @pytest.mark.asyncio
-async def test_failed_collective_retweet_does_not_persist_dedup(media_plugin_module):
-    subscriptions_data = {
-        "tester": {
-            "screen_name": "Tester",
-            "subscribers": {
-                "session": {"status": True, "r18": True, "media": False}
-            },
-        }
-    }
-    saved_seen = []
-
-    class Subscriptions:
-        async def get_all(self):
-            return subscriptions_data
-
-        async def get_retweet_seen(self):
-            return {}
-
-        async def save_retweet_seen(self, data):
-            saved_seen.append(data)
-
-        @staticmethod
-        def retweet_seen_by_umo(seen_data, umo, tweet_id):
-            return media_plugin_module.SubscriptionService.retweet_seen_by_umo(
-                seen_data, umo, tweet_id
-            )
-
-        @staticmethod
-        def mark_retweet_seen(seen_data, umo, tweet_id):
-            media_plugin_module.SubscriptionService.mark_retweet_seen(
-                seen_data, umo, tweet_id
-            )
-
-    class Messages:
-        @staticmethod
-        def build_nickname(username, screen_name):
-            return f"@{username} ({screen_name})"
-
-        build_author_display = build_nickname
-
-        @staticmethod
-        def tweet_has_media(_tweet_info):
-            return False
-
-        async def maybe_translate(self, _tweet_info, _umo, cycle=None):
-            return None, None
-
-        async def build_message_chain(self, *_args, **_kwargs):
-            return [Plain("retweet")]
-
-    class Context:
-        async def send_message(self, _umo, _message_chain):
-            raise RuntimeError("adapter unavailable")
-
-    delivery = media_plugin_module.TweetDeliveryService(
-        Context(),
-        Subscriptions(),
-        Messages(),
-        _delivery_settings(
-            media_plugin_module,
-            use_node=True,
-            collective_forward=True,
-            deduplicate_retweets=True,
-        ),
-    )
+async def test_failed_collective_retweet_does_not_persist_dedup(media_plugin_module, make_delivery):
+    delivery, sent, writes = make_delivery("session", collective=True, dedup=True, failed={"session"})
     queued = await delivery.push_to_subscribers(
         "tester",
         {
@@ -865,13 +708,14 @@ async def test_failed_collective_retweet_does_not_persist_dedup(media_plugin_mod
 
     contract = _delivery_contract(media_plugin_module)
     assert queued.state is contract.DeliveryState.QUEUED
-    assert saved_seen == []
+    assert writes == []
 
     flushed = await delivery.flush_collected()
 
     assert flushed.successful_authors == frozenset()
+    assert sent
     assert flushed.failed_authors == frozenset({"tester"})
-    assert saved_seen == []
+    assert writes == []
 
 
 @pytest.mark.asyncio
