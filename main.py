@@ -136,217 +136,63 @@ class TwitterPlugin(Star):
 
         return default
 
+    def _load_settings(self) -> None:
+        """配置优先级由 _cfg 统一处理，服务只接收归一化后的值。"""
+        def positive(block: str, key: str, default: int) -> int:
+            return max(1, int(self._cfg(block, key, default)))
+
+        def choice(block: str, key: str, default: str, options: tuple[str, ...]) -> str:
+            value = str(self._cfg(block, key, default) or default).strip().lower()
+            if value in options:
+                return value
+            logger.warning(f"未知配置 {key}: {value}，已回退为 {default}")
+            return default
+
+        self.proxy = str(self._cfg("basic", "twitter_proxy", "") or "") or None
+        self.data_provider = choice("basic", "twitter_data_provider", DATA_PROVIDER_NITTER, DATA_PROVIDER_OPTIONS)
+        api_base = self._cfg("basic", "twitter_fxtwitter_api_base", DEFAULT_FXTWITTER_API_BASE)
+        self.fxtwitter_api_base = str(api_base or "").strip().rstrip("/") or DEFAULT_FXTWITTER_API_BASE
+        self.custom_nitter_url = str(self._cfg("basic", "twitter_nitter_url", "") or "").strip()
+        self.pre_download_media = bool(self._cfg("basic", "twitter_pre_download_media", False))
+        self.poll_interval = positive("basic", "twitter_poll_interval", 5)
+        self.poll_max_tweets_per_user = positive("basic", "twitter_poll_max_tweets_per_user", 5)
+
+        self.use_node = bool(self._cfg("message_format", "twitter_use_node", True))
+        self.no_text = bool(self._cfg("message_format", "twitter_no_text", False))
+        self.send_media_separately = bool(self._cfg("message_format", "twitter_send_media_separately", True))
+        self.collective_forward = bool(self._cfg("message_format", "twitter_collective_forward", False))
+        self.collective_max_authors = positive("message_format", "twitter_collective_max_authors", 5)
+        self.include_tweet_link = bool(self._cfg(
+            "message_format", "twitter_include_tweet_link", True, "twitter_retweet_include_link",
+        ))
+        self.text_render_mode = choice("message_format", "twitter_text_render_mode", "text", ("text", "screenshot"))
+        self.screenshot_theme = choice("message_format", "twitter_screenshot_theme", "dark", ("dark", "light"))
+        self.image_quality = str(self._cfg("message_format", "twitter_image_quality", "orig") or "orig").strip()
+        self.video_max_size_mb = positive("message_format", "twitter_video_max_size_mb", 256)
+        self.telegram_video_max_size_mb = positive("message_format", "twitter_telegram_video_max_size_mb", 50)
+
+        self.link_recognition_mode = _normalize_link_recognition_mode(
+            self._cfg("content_filter", "twitter_link_recognition_enabled", LINK_RECOGNITION_MODE_AUTO)
+        )
+        self.include_retweets = bool(self._cfg("content_filter", "twitter_include_retweets", True))
+        self.deduplicate_retweets = bool(self._cfg("content_filter", "twitter_deduplicate_retweets", False))
+        self.agent_query_enabled = bool(self._cfg("content_filter", "twitter_agent_query_enabled", False))
+
+        self.translate_enabled = bool(self._cfg("translation", "twitter_translate_enabled", False))
+        self.translate_method = str(self._cfg("translation", "twitter_translate_method", "llm") or "llm")
+        self.translate_native_lang = str(self._cfg("translation", "twitter_translate_native_lang", "zh") or "zh").strip()
+        self.translate_target_lang = str(self._cfg("translation", "twitter_translate_target_lang", "简体中文") or "简体中文")
+        self.translate_provider_id = str(self._cfg("translation", "twitter_translate_provider_id", "") or "").strip()
+        self.translate_timeout_seconds = positive("translation", "twitter_translate_timeout_seconds", 60)
+        self.translate_custom_prompt_enabled = bool(
+            self._cfg("translation", "twitter_translate_custom_prompt_enabled", False)
+        )
+        self.translate_custom_prompt = str(self._cfg("translation", "twitter_translate_custom_prompt", "") or "").strip()
+
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
         self.config = config
-
-        self.proxy = str(self._cfg("basic", "twitter_proxy", "") or "") or None
-        self.data_provider = str(
-            self._cfg(
-                "basic",
-                "twitter_data_provider",
-                DATA_PROVIDER_NITTER,
-            )
-            or DATA_PROVIDER_NITTER
-        ).strip().lower()
-        if self.data_provider not in DATA_PROVIDER_OPTIONS:
-            logger.warning(
-                f"未知 Twitter 数据源: {self.data_provider}，已回退为 nitter"
-            )
-            self.data_provider = DATA_PROVIDER_NITTER
-
-        self.fxtwitter_api_base = str(
-            self._cfg(
-                "basic",
-                "twitter_fxtwitter_api_base",
-                DEFAULT_FXTWITTER_API_BASE,
-            )
-            or DEFAULT_FXTWITTER_API_BASE
-        ).strip().rstrip("/") or DEFAULT_FXTWITTER_API_BASE
-        self.use_node = bool(
-            self._cfg("message_format", "twitter_use_node", True)
-        )
-        self.no_text = bool(
-            self._cfg("message_format", "twitter_no_text", False)
-        )
-        self.send_media_separately = bool(
-            self._cfg(
-                "message_format",
-                "twitter_send_media_separately",
-                True,
-            )
-        )
-        self.link_recognition_mode = _normalize_link_recognition_mode(
-            self._cfg(
-                "content_filter",
-                "twitter_link_recognition_enabled",
-                LINK_RECOGNITION_MODE_AUTO,
-            )
-        )
-        self.poll_interval = max(
-            1,
-            int(self._cfg("basic", "twitter_poll_interval", 5)),
-        )
-        self.poll_max_tweets_per_user = max(
-            1,
-            int(
-                self._cfg(
-                    "basic",
-                    "twitter_poll_max_tweets_per_user",
-                    5,
-                )
-            ),
-        )
-        self.collective_forward = bool(
-            self._cfg(
-                "message_format",
-                "twitter_collective_forward",
-                False,
-            )
-        )
-        self.include_retweets = bool(
-            self._cfg(
-                "content_filter",
-                "twitter_include_retweets",
-                True,
-            )
-        )
-        self.deduplicate_retweets = bool(
-            self._cfg(
-                "content_filter",
-                "twitter_deduplicate_retweets",
-                False,
-            )
-        )
-        self.agent_query_enabled = bool(
-            self._cfg(
-                "content_filter",
-                "twitter_agent_query_enabled",
-                False,
-            )
-        )
-        self.include_tweet_link = bool(
-            self._cfg(
-                "message_format",
-                "twitter_include_tweet_link",
-                True,
-                "twitter_retweet_include_link",
-            )
-        )
-        self.text_render_mode = str(
-            self._cfg(
-                "message_format",
-                "twitter_text_render_mode",
-                "text",
-            )
-            or "text"
-        ).strip().lower()
-        if self.text_render_mode not in ("text", "screenshot"):
-            logger.warning(
-                f"未知推文文本渲染模式: {self.text_render_mode}，已回退为 text"
-            )
-            self.text_render_mode = "text"
-
-        self.screenshot_theme = str(
-            self._cfg(
-                "message_format",
-                "twitter_screenshot_theme",
-                "dark",
-            )
-            or "dark"
-        ).strip().lower()
-        if self.screenshot_theme not in ("dark", "light"):
-            logger.warning(
-                f"未知截图主题: {self.screenshot_theme}，已回退为 dark"
-            )
-            self.screenshot_theme = "dark"
-
-        self.video_max_size_mb = max(
-            1,
-            int(
-                self._cfg(
-                    "message_format",
-                    "twitter_video_max_size_mb",
-                    256,
-                )
-            ),
-        )
-        self.telegram_video_max_size_mb = max(
-            1,
-            int(self._cfg("message_format", "twitter_telegram_video_max_size_mb", 50)),
-        )
-        self.collective_max_authors = max(
-            1,
-            int(
-                self._cfg(
-                    "message_format",
-                    "twitter_collective_max_authors",
-                    5,
-                )
-            ),
-        )
-        self.translate_enabled = bool(
-            self._cfg(
-                "translation",
-                "twitter_translate_enabled",
-                False,
-            )
-        )
-        self.translate_method = str(
-            self._cfg("translation", "twitter_translate_method", "llm") or "llm"
-        )
-        self.translate_native_lang = str(
-            self._cfg("translation", "twitter_translate_native_lang", "zh") or "zh"
-        ).strip()
-        self.translate_target_lang = str(
-            self._cfg(
-                "translation",
-                "twitter_translate_target_lang",
-                "简体中文",
-            )
-            or "简体中文"
-        )
-        self.translate_provider_id = str(
-            self._cfg(
-                "translation",
-                "twitter_translate_provider_id",
-                "",
-            )
-            or ""
-        ).strip()
-        self.translate_timeout_seconds = max(
-            1,
-            int(self._cfg("translation", "twitter_translate_timeout_seconds", 60)),
-        )
-        self.translate_custom_prompt_enabled = bool(
-            self._cfg(
-                "translation",
-                "twitter_translate_custom_prompt_enabled",
-                False,
-            )
-        )
-        self.translate_custom_prompt = str(
-            self._cfg(
-                "translation",
-                "twitter_translate_custom_prompt",
-                "",
-            )
-            or ""
-        ).strip()
-        self.custom_nitter_url = str(
-            self._cfg("basic", "twitter_nitter_url", "") or ""
-        ).strip()
-        self.image_quality = str(
-            self._cfg(
-                "message_format",
-                "twitter_image_quality",
-                "orig",
-            )
-            or "orig"
-        ).strip()
-        self.pre_download_media = bool(
-            self._cfg("basic", "twitter_pre_download_media", False)
-        )
+        self._load_settings()
 
         self.website_list: list[str] = []
         if self.data_provider == DATA_PROVIDER_NITTER:
@@ -391,9 +237,7 @@ class TwitterPlugin(Star):
                 translate_target_lang=self.translate_target_lang,
                 translate_provider_id=self.translate_provider_id,
                 translate_timeout_seconds=self.translate_timeout_seconds,
-                translate_custom_prompt_enabled=(
-                    self.translate_custom_prompt_enabled
-                ),
+                translate_custom_prompt_enabled=self.translate_custom_prompt_enabled,
                 translate_custom_prompt=self.translate_custom_prompt,
                 pre_download_media=self.pre_download_media,
                 proxy=self.proxy,
