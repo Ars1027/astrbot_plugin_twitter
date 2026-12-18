@@ -117,6 +117,18 @@ FxTwitter 两种数据源，以及自动轮询、链接解析、翻译、截图�
 
 只报告能够说明实际影响的问题。不要仅因个人风格偏好提出大范围重构。
 
+## 关键规则与执行机制
+
+| 规则 | 执行机制 | 回归用例（可用 pytest -k 定位） |
+| --- | --- | --- |
+| 分组配置与旧扁平配置保持兼容 | `TwitterPlugin._load_settings` 统一读取 | `test_flat_and_grouped_provider_config_are_compatible` |
+| 游标不能回退，达到推送上限时须与未处理尾部一起保存 | `SubscriptionService.commit_processed_tweets` 在同一锁内提交 | `test_cursor_updates_are_monotonic`、`test_poll_limit_retains_unseen_tail_after_reload` |
+| 发送返回 False 时保留重试入口，跳过不能产生送达历史 | 发送层检查返回值，`DeliveredTweet` 和 `SkippedTweet` 分开保存 | `test_false_send_retains_cursor_and_recovers`、`test_config_skip_completes_acknowledged_window_without_tweet_details` |
+| 时间线滑动或中断时保留已接纳窗口 | 部分保存和游标提交共用 `_merge_pending_items` | `test_failed_window_survives_sliding_timeline_and_provider_failure`、`test_interrupted_receipt_is_recoverable_when_later_window_write_fails` |
+| FxTwitter 的零粉丝数须保留 | 解析时按字段是否存在判断 | `test_profile_health_check_and_client_close` |
+| 相册发送后只清理本次创建的临时文件 | `_cleanup_materialized_files` 清理已登记路径 | `test_album_cleans_materialized_temp_files_but_keeps_local` |
+| 浏览器从往返缓存恢复时刷新订阅页 | `pageshow` 处理和 CI 浏览器测试 | `test_webui_dom` |
+
 ## 验证
 
 本地开发环境用 `python -m pip install -r requirements-dev.txt` 安装测试依赖，
@@ -126,7 +138,7 @@ FxTwitter 两种数据源，以及自动轮询、链接解析、翻译、截图�
 Python、配置或业务逻辑发生变化时运行：
 
 ```bash
-pytest -q
+python -m pytest -q -rs
 ruff check .
 python -m compileall -q main.py twitter_plugin
 python -m json.tool _conf_schema.json
