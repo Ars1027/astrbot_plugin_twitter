@@ -15,18 +15,13 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Node, Nodes, Plain
 from astrbot.api.star import Context, Star, StarTools
 
-from .twitter_plugin.services import (
-    PollingService,
-    PollingSettings,
-    SubscriptionService,
-    TweetDeliveryService,
-    TweetDeliverySettings,
-    TweetMessageService,
-    TweetMessageSettings,
-)
 from .twitter_plugin.services.avatar_cache_service import AvatarCacheService
 from .twitter_plugin.services.link_preview_arbiter import claim_link_preview, is_qq_group_event
 from .twitter_plugin.services.platform_support import is_telegram_event, meta_value, platform_instances
+from .twitter_plugin.services.polling_service import PollingService, PollingSettings
+from .twitter_plugin.services.subscription_service import SubscriptionService
+from .twitter_plugin.services.tweet_delivery_service import TweetDeliveryService, TweetDeliverySettings
+from .twitter_plugin.services.tweet_message_service import TweetMessageService, TweetMessageSettings
 from .twitter_plugin.twitter_api import (
     DATA_PROVIDER_FXTWITTER,
     DATA_PROVIDER_NITTER,
@@ -378,7 +373,6 @@ class TwitterPlugin(Star):
         await self.twitter_api.close()
         logger.info("Twitter 推文转发插件已停止")
 
-    # WebUI 与现有调用方使用的兼容委托。
     async def _migrate_group_subscriptions(self) -> bool:
         """平台实例可用后迁移旧 QQ 订阅；未就绪时由后续轮询重试。"""
         instances = platform_instances(self.context)
@@ -396,76 +390,11 @@ class TwitterPlugin(Star):
             logger.info(f"已将 {count} 个 QQ 成员会话订阅归并到真实群聊")
         return True
 
-    async def _get_subs(self) -> dict:
-        return await self.subscription_service.get_all()
-
-    async def _save_subs(self, data: dict) -> None:
-        await self.subscription_service.save_all(data)
-
-    async def _get_subscriptions_snapshot(self) -> dict:
-        return await self.subscription_service.get_snapshot()
-
-    @staticmethod
-    def _find_subscription_key(subs: dict, username: str) -> str | None:
-        return SubscriptionService.find_key(subs, username)
-
-    async def _add_subscription(
-        self,
-        umo: str,
-        username: str,
-        *,
-        r18: bool = False,
-        media_only: bool = False,
-        reject_duplicate: bool = False,
-    ) -> dict:
-        return await self.subscription_service.add(
-            umo,
-            username,
-            r18=r18,
-            media_only=media_only,
-            reject_duplicate=reject_duplicate,
-        )
-
-    async def _update_subscription(
-        self,
-        umo: str,
-        username: str,
-        changes: dict,
-    ) -> dict:
-        return await self.subscription_service.update(umo, username, changes)
-
-    async def _remove_subscription(self, umo: str, username: str) -> dict:
-        return await self.subscription_service.remove(umo, username)
-
-    async def _set_session_subscriptions_status(
-        self,
-        umo: str,
-        enabled: bool,
-    ) -> int:
-        return await self.subscription_service.set_session_status(umo, enabled)
-
-    async def _clear_subscriptions(self) -> dict:
-        return await self.subscription_service.clear()
-
-    async def _update_subscription_cursor(
-        self,
-        username: str,
-        since_id: str,
-    ) -> bool:
-        return await self.subscription_service.update_cursor(username, since_id)
-
-    @staticmethod
-    def _attach_timeline_item_metadata(tweet_info: dict, item: dict) -> None:
-        PollingService.attach_timeline_item_metadata(tweet_info, item)
-
     async def _check_all_subscriptions(self) -> None:
         # 不在平台尚未初始化或迁移失败时读取旧会话快照并发送推文。
         if not await self._migrate_group_subscriptions():
             return
         await self.polling_service.check_all()
-
-    async def _check_user_tweets(self, username: str, info: dict) -> bool:
-        return await self.polling_service.check_user(username, info)
 
     def _provider_unavailable_message(self) -> str:
         if self.data_provider == DATA_PROVIDER_FXTWITTER:
@@ -571,7 +500,7 @@ class TwitterPlugin(Star):
         media_only = "媒体" in extra_args
 
         try:
-            add_result = await self._add_subscription(
+            add_result = await self.subscription_service.add(
                 SubscriptionService.session_target(event),
                 username,
                 r18=r18,
@@ -643,7 +572,7 @@ class TwitterPlugin(Star):
         success_count = 0
         for username in usernames:
             try:
-                add_result = await self._add_subscription(
+                add_result = await self.subscription_service.add(
                     umo,
                     username,
                     r18=r18,
@@ -688,7 +617,7 @@ class TwitterPlugin(Star):
             return
 
         username = username.strip("@").strip()
-        remove_result = await self._remove_subscription(
+        remove_result = await self.subscription_service.remove(
             SubscriptionService.session_target(event),
             username,
         )
@@ -713,7 +642,7 @@ class TwitterPlugin(Star):
         results: list[str] = []
         success_count = 0
         for username in usernames:
-            remove_result = await self._remove_subscription(umo, username)
+            remove_result = await self.subscription_service.remove(umo, username)
             if not remove_result["ok"]:
                 results.append(f"❌ @{username} - 当前会话未订阅")
                 continue
@@ -729,7 +658,7 @@ class TwitterPlugin(Star):
     @filter.command("推特清空订阅", alias={"twitter_clear_all"})
     async def clear_all_subscriptions(self, event: AstrMessageEvent):
         """清空所有推文订阅。"""
-        cleared = await self._clear_subscriptions()
+        cleared = await self.subscription_service.clear()
         if not cleared["authors"]:
             yield event.plain_result("当前没有任何订阅")
             return
@@ -769,7 +698,7 @@ class TwitterPlugin(Star):
     async def list_follows(self, event: AstrMessageEvent):
         """以分段合并转发查看当前会话的完整订阅列表。"""
         umo = SubscriptionService.session_target(event)
-        subs = await self._get_subs()
+        subs = await self.subscription_service.get_all()
         lines = []
         for username, info in subs.items():
             subscribers = info.get("subscribers", {})
@@ -815,7 +744,7 @@ class TwitterPlugin(Star):
             return
 
         enabled = action == "开启"
-        count = await self._set_session_subscriptions_status(
+        count = await self.subscription_service.set_session_status(
             SubscriptionService.session_target(event),
             enabled,
         )
@@ -886,7 +815,7 @@ class TwitterPlugin(Star):
                 f"无法获取 @{username} 的推文，帖子可能已删除、受限或暂时不可用"
             )
             return
-        self._attach_timeline_item_metadata(tweet_info, selected_item)
+        PollingService.attach_timeline_item_metadata(tweet_info, selected_item)
 
         translated_text, translate_model = (
             await self.message_service.maybe_translate(tweet_info, umo)

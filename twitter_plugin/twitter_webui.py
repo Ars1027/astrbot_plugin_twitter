@@ -82,10 +82,6 @@ class TwitterWebUIController:
             )
 
     @staticmethod
-    def _meta_value(meta: Any, field: str, default: str = "") -> str:
-        return meta_value(meta, field, default)
-
-    @staticmethod
     def _parse_umo(value: Any) -> tuple[str, str, str] | None:
         if not isinstance(value, str) or not value or len(value) > 512:
             return None
@@ -119,27 +115,24 @@ class TwitterWebUIController:
             "since_id": str(author.get("since_id") or ""),
         }
 
-    def _platform_instances(self) -> list[Any]:
-        return platform_instances(self.context)
-
     def _supported_platforms(self, names=None) -> list[Any]:
         names = names or {"aiocqhttp", "telegram"}
         result = []
-        for platform in self._platform_instances():
+        for platform in platform_instances(self.context):
             try:
                 meta = platform.meta()
             except Exception:
                 continue
-            if self._meta_value(meta, "name").casefold() in names:
+            if meta_value(meta, "name").casefold() in names:
                 result.append(platform)
         return result
 
     async def _fetch_platform_groups(self, platform: Any) -> dict:
-        if self._meta_value(platform.meta(), "name") == "telegram":
+        if meta_value(platform.meta(), "name") == "telegram":
             return await self._fetch_telegram_groups(platform)
         meta = platform.meta()
-        platform_id = self._meta_value(meta, "id")
-        platform_label = self._meta_value(meta, "name", "aiocqhttp")
+        platform_id = meta_value(meta, "id")
+        platform_label = meta_value(meta, "name", "aiocqhttp")
         result = {
             "platform_id": platform_id,
             "platform_name": platform_label,
@@ -213,12 +206,12 @@ class TwitterWebUIController:
         return {"group_id": session_id, "group_name": title}
 
     async def _fetch_telegram_groups(self, platform: Any) -> dict:
-        platform_id = self._meta_value(platform.meta(), "id")
+        platform_id = meta_value(platform.meta(), "id")
         result = {
             "platform_id": platform_id, "platform_name": "telegram",
             "available": True, "error": None, "groups": [],
         }
-        subs = await self.plugin._get_subscriptions_snapshot()
+        subs = await self.plugin.subscription_service.get_snapshot()
         registered = await self.plugin.subscription_service.get_telegram_groups()
         session_ids = set()
         registered_by_id = {}
@@ -300,7 +293,7 @@ class TwitterWebUIController:
 
     async def _build_overview(self) -> dict:
         subs, group_sources, registered = await asyncio.gather(
-            self.plugin._get_subscriptions_snapshot(),
+            self.plugin.subscription_service.get_snapshot(),
             self._load_group_sources(),
             self.plugin.subscription_service.get_telegram_groups(),
         )
@@ -458,17 +451,17 @@ class TwitterWebUIController:
             (
                 item
                 for item in self._supported_platforms()
-                if self._meta_value(item.meta(), "id") == platform_id
+                if meta_value(item.meta(), "id") == platform_id
             ),
             None,
         )
         if platform is None:
             return "未找到对应的 QQ 或 Telegram 平台实例", 400
 
-        if self._meta_value(platform.meta(), "name") == "telegram":
+        if meta_value(platform.meta(), "name") == "telegram":
             # Bot API 不能枚举或验证任意话题，话题只能从已建立的订阅中选择。
             if "#" in session_id:
-                subs = await self.plugin._get_subscriptions_snapshot()
+                subs = await self.plugin.subscription_service.get_snapshot()
                 umo = ":".join(parsed_umo)
                 if not any(
                     isinstance(author, dict) and umo in author.get("subscribers", {})
@@ -513,7 +506,7 @@ class TwitterWebUIController:
             return error_response("请填写负数群 ID，例如 -1001234567890；话题请在聊天中建立订阅", status_code=400)
         platform = next((
             item for item in self._supported_platforms({"telegram"})
-            if self._meta_value(item.meta(), "id") == platform_id
+            if meta_value(item.meta(), "id") == platform_id
         ), None)
         if platform is None:
             return error_response("未找到对应的 Telegram 平台实例", status_code=400)
@@ -611,7 +604,7 @@ class TwitterWebUIController:
             return error_response(message, status_code=status_code)
 
         try:
-            result = await self.plugin._add_subscription(
+            result = await self.plugin.subscription_service.add(
                 payload["umo"],
                 username,
                 r18=payload.get("r18", False),
@@ -657,7 +650,7 @@ class TwitterWebUIController:
         if not changes:
             return error_response("没有可保存的订阅选项", status_code=400)
 
-        result = await self.plugin._update_subscription(
+        result = await self.plugin.subscription_service.update(
             payload["umo"],
             username,
             changes,
@@ -677,7 +670,7 @@ class TwitterWebUIController:
         if type(enabled) is not bool:
             return error_response("enabled 必须是布尔值", status_code=400)
 
-        count = await self.plugin._set_session_subscriptions_status(
+        count = await self.plugin.subscription_service.set_session_status(
             payload["umo"],
             enabled,
         )
@@ -709,7 +702,7 @@ class TwitterWebUIController:
         if username is None:
             return error_response("推主用户名格式不正确", status_code=400)
 
-        result = await self.plugin._remove_subscription(payload["umo"], username)
+        result = await self.plugin.subscription_service.remove(payload["umo"], username)
         if not result["ok"]:
             return error_response("没有找到这条订阅", status_code=404)
         return json_response(

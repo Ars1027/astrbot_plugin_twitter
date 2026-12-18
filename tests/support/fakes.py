@@ -180,10 +180,7 @@ class FakePlugin:
     def __init__(self, subs=None):
         self.subs = subs or {}
         self.telegram_groups = {}
-        self.subscription_service = types.SimpleNamespace(
-            get_telegram_groups=self.get_telegram_groups,
-            register_telegram_group=self.register_telegram_group,
-        )
+        self.subscription_service = self
         self.data_provider = "fxtwitter"
         self._provider_ready = True
         self._running = True
@@ -206,7 +203,7 @@ class FakePlugin:
             "author_removed": False,
         }
 
-    async def _get_subscriptions_snapshot(self):
+    async def get_snapshot(self):
         return self.subs
 
     async def get_telegram_groups(self):
@@ -223,19 +220,19 @@ class FakePlugin:
             raise self.interval_error
         self.poll_interval = minutes
 
-    async def _add_subscription(self, umo, username, **options):
+    async def add(self, umo, username, **options):
         self.last_add = (umo, username, options)
         return self.add_result
 
-    async def _update_subscription(self, umo, username, changes):
+    async def update(self, umo, username, changes):
         self.last_update = (umo, username, changes)
         return self.update_result
 
-    async def _set_session_subscriptions_status(self, umo, enabled):
+    async def set_session_status(self, umo, enabled):
         self.last_group_status = (umo, enabled)
         return self.group_status_count
 
-    async def _remove_subscription(self, umo, username):
+    async def remove(self, umo, username):
         self.last_remove = (umo, username)
         return self.remove_result
 

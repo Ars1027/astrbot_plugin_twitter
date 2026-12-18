@@ -695,13 +695,13 @@ def test_timeline_metadata_is_the_only_source_of_retweet_context(provider_plugin
         },
     }
 
-    provider_plugin_module.TwitterPlugin._attach_timeline_item_metadata(
+    provider_plugin_module.PollingService.attach_timeline_item_metadata(
         tweet_info,
         {"username": "original", "is_retweet": False},
     )
     assert tweet_info["retweet"] is None
 
-    provider_plugin_module.TwitterPlugin._attach_timeline_item_metadata(
+    provider_plugin_module.PollingService.attach_timeline_item_metadata(
         tweet_info,
         {
             "username": "original",

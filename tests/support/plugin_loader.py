@@ -115,9 +115,6 @@ def load_webui_module(monkeypatch):
     web.json_response = lambda data: (data, 200)
     web.error_response = lambda message, status_code=400: ({'message': message}, status_code)
     monkeypatch.setitem(sys.modules, 'astrbot.api.web', web)
-    # Only platform_support is needed; do not execute services/__init__.py,
-    # which eagerly imports message components from the optional AstrBot SDK.
-    _namespace(monkeypatch, package_name + '.twitter_plugin.services', PACKAGE / 'services')
     module = _load(monkeypatch, package_name + '.twitter_plugin.twitter_webui', PACKAGE / 'twitter_webui.py')
     module.fake_request = request
     return module
