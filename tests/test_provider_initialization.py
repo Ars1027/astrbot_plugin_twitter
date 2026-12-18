@@ -1240,8 +1240,8 @@ async def test_collective_cursor_waits_for_flush(poll_case, flush_succeeds):
 async def test_cursor_updates_are_monotonic(poll_case):
     case = poll_case()
     subscriptions = case.plugin.subscription_service
-    assert await subscriptions.update_cursor("tester", "102")
-    assert await subscriptions.update_cursor("tester", "101")
+    assert await subscriptions.commit_processed_tweets("tester", ["102"], "102")
+    assert await subscriptions.commit_processed_tweets("tester", ["101"], "101")
     assert case.store["twitter_subs"]["tester"]["since_id"] == "102"
 
 

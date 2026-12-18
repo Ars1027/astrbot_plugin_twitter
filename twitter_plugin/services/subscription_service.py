@@ -728,24 +728,6 @@ class SubscriptionService:
                 await self.save_all({})
             return result
 
-    async def update_cursor(self, username: str, since_id: str) -> bool:
-        """在订阅锁内单调推进游标，避免并发写入造成回退。"""
-        next_id = str(since_id or "").strip()
-        if not next_id.isdigit():
-            return False
-
-        async with self._lock:
-            subs = await self.get_all()
-            key = self.find_key(subs, username)
-            if key is None:
-                return False
-            current_id = str(subs[key].get("since_id") or "").strip()
-            if current_id.isdigit() and int(next_id) <= int(current_id):
-                return True
-            subs[key]["since_id"] = next_id
-            await self.save_all(subs)
-            return True
-
     @staticmethod
     def processed_tweet_ids(author_info: dict) -> set[str]:
         """读取某个推主最近已处理的时间线条目 ID。"""
