@@ -1,16 +1,16 @@
-"""可选的本地浏览器回归测试；不增加插件运行时依赖。"""
-
-
+"""截图和 WebUI 浏览器回归测试。"""
 
 import base64
 import io
 import os
 import sys
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
 from support.plugin_loader import ROOT
+from webui_preview import PreviewHandler, ThreadingHTTPServer
 
 
 @pytest.fixture(scope="module")
@@ -28,6 +28,20 @@ def browser():
             pytest.skip(f"未安装可用的测试浏览器: {exc}")
         yield instance
         instance.close()
+
+
+def test_webui_dom(browser):
+    with ThreadingHTTPServer(("127.0.0.1", 0), PreviewHandler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with browser.new_page() as page:
+                page.goto(f"http://127.0.0.1:{server.server_port}/?review-tests=1")
+                result = page.locator("#review-test-results[data-result]")
+                assert result.get_attribute("data-result") == "passed", result.inner_text()
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
